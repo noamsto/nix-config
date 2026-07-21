@@ -355,6 +355,10 @@ in {
           abbr -a ws 'wt switch'
           abbr -a wsc --set-cursor 'wt switch -c %'
           abbr -a wsp --set-cursor 'wt switch pr:%'
+          # Re-source the live tmux config into a running server. The lazytmux
+          # reloadTmux HM activation only fires on `nh home switch`; use this to
+          # pick up config changes (or a stale window-size) without a rebuild.
+          abbr -a treload 'tmux source-file ~/.config/tmux/tmux.conf'
 
           # Upstream `wt` fish completion (installed at
           # ~/.config/fish/completions/wt.fish) already enumerates branches in
