@@ -24,8 +24,6 @@ session=$(jq -r '.session_id // empty' <<<"$input")
 cwd=$(jq -r '.cwd // empty' <<<"$input")
 cwd=${cwd:-$PWD}
 
-git -C "$cwd" rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
-
 dir="${TMPDIR:-/tmp}/claude-deslop/$session"
 mkdir -p "$dir"
 
@@ -35,6 +33,10 @@ mkdir -p "$dir"
 # falls back to this marker for that cross-repo case. A leading-dot name can
 # never collide with a sanitized branch (git forbids refs beginning with '.').
 : >"$dir/.ran"
+
+# A session started outside any repo (e.g. a parent dir of many clones) has no
+# worktrees to mark, so .ran above is the only sentinel its pushes can match.
+git -C "$cwd" rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
 
 # Mark every branch checked out across this repo's worktrees, not just the
 # session cwd's branch. The skill runs from the session cwd — typically the main
