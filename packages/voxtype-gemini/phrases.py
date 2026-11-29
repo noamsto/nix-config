@@ -347,7 +347,11 @@ class FallbackTranscriber:
                 first_failure, self._down = not self._down, True
             if first_failure:
                 self._notify("Gemini unreachable, using local model")
-            text = self._local(samples, prompt)
+            try:
+                text = self._local(samples, prompt)
+            except Exception as local_exc:
+                log(f"phrase {seconds:.2f}s fallback ({type(exc).__name__}) failed: {type(local_exc).__name__}")
+                raise
             log(f"phrase {seconds:.2f}s fallback ({type(exc).__name__}) {'ok' if text else 'empty'}")
             return text
         with self._lock:

@@ -7,6 +7,7 @@ import tempfile
 import threading
 import unittest
 from concurrent import futures
+from unittest import mock
 
 import numpy as np
 import phrases
@@ -365,6 +366,24 @@ class PipelineTest(EmitCase):
         self.assertIn("RuntimeError", logged)
         for secret in ("secret", "phrase number"):
             self.assertNotIn(secret, logged)
+
+
+class FallbackTranscriberTest(unittest.TestCase):
+    def test_local_failure_after_adapter_failure_logs_both_classes(self):
+        def local(samples, prompt):
+            raise RuntimeError("local model broke")
+
+        fallback = phrases.FallbackTranscriber("http://adapter", local, notify=lambda message: None)
+        err = io.StringIO()
+        with (
+            mock.patch.object(phrases, "adapter_transcribe", side_effect=ConnectionRefusedError("refused")),
+            contextlib.redirect_stderr(err),
+            self.assertRaises(RuntimeError),
+        ):
+            fallback(np.zeros(VAD_RATE, dtype=np.float32), None)
+        logged = err.getvalue()
+        self.assertIn("ConnectionRefusedError", logged)
+        self.assertIn("RuntimeError", logged)
 
 
 class ContextRuleTest(EmitCase):
