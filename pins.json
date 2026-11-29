@@ -2,6 +2,12 @@
   "frozenInputs": [],
   "pins": [
     {
+      "attr": "hadolint",
+      "mode": "hold",
+      "reason": "spdx and language-docker (Haskell deps) fail to configure on nixos-unstable (Cabal-syntax / time bounds), breaking build / check (#241)",
+      "since": "2026-11-29"
+    },
+    {
       "attr": "pyrefly",
       "mode": "hold",
       "reason": "fails to build on nixos-unstable; fix NixOS/nixpkgs#584733 is not in the channel yet (#68)",
