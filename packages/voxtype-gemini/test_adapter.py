@@ -365,6 +365,18 @@ class AdapterTest(unittest.TestCase):
         self.assertIn("voxtype-gemini: audio in=2.00s untrimmed\n", self.stderr.getvalue())
         self.assertNotIn("(no speech)", self.stderr.getvalue())
 
+    def test_untrimmed_result_reports_full_duration_sent(self):
+        data = testclips.to_wav_bytes(np.zeros(testclips.RATE * 2, dtype=np.float32), testclips.RATE)
+        fake = FakeGemini()
+        self.addCleanup(fake.close)
+        config = adapter.Config(
+            api_key=FAKE_KEY, base_url=fake.url, trim=adapter.TrimConfig(vad_model=self.model)
+        )
+        result = adapter.transcribe(config, data, "audio/wav", trim=False)
+        self.assertTrue(result.untrimmed)
+        self.assertAlmostEqual(result.seconds_in, 2.0)
+        self.assertAlmostEqual(result.seconds_sent, 2.0)
+
     def test_trim_field_other_values_still_trim(self):
         data = testclips.to_wav_bytes(np.zeros(testclips.RATE * 2, dtype=np.float32), testclips.RATE)
         fake = FakeGemini()

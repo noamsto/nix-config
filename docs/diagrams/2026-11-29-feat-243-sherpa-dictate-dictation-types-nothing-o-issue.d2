@@ -1,0 +1,25 @@
+classes: {
+  warn: {style: {stroke: "#C62828"; stroke-width: 3; font-color: "#C62828"}}
+  good: {style: {stroke: "#2E7D32"; stroke-width: 3; font-color: "#2E7D32"}}
+}
+
+direction: right
+
+mic: "arecord plug:default" {shape: person}
+client: "phrases.py\nStreamingVad + Merger"
+fallback: "FallbackTranscriber\nadapter_transcribe"
+adapter: "adapter.py\ndo_POST / transcribe"
+trim: "silence.trim\ncold Silero pass" {class: warn}
+gemini: "Gemini Transcribe" {shape: cloud}
+emitter: "OrderedEmitter\nemit / clean_text"
+wtype: wtype
+
+mic -> client: "16 kHz PCM" {style.animated: true}
+client -> fallback: "VAD-cut phrase" {style.animated: true}
+fallback -> adapter: "POST wav + prompt" {style.animated: true}
+adapter -> trim: "every clip"
+trim -> gemini: "speech found"
+trim -> adapter: "no speech: text \"\"" {class: warn}
+adapter -> fallback: "200 {text}"
+fallback -> emitter: "logs 'ok' even if empty" {class: warn}
+emitter -> wtype: "non-empty only"
