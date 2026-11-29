@@ -352,6 +352,29 @@ class AdapterTest(unittest.TestCase):
             self.assertEqual(fake.requests, [])
         self.assertIn("(no speech)", self.stderr.getvalue())
 
+    def test_trim_off_sends_clip_untouched_and_logs_duration(self):
+        data = testclips.to_wav_bytes(np.zeros(testclips.RATE * 2, dtype=np.float32), testclips.RATE)
+        fake = FakeGemini()
+        url = self.trimmed(fake)
+        status, body = self.post(url, self.wav_fields(data, ("trim", None, None, b"off")))
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"text": fake.text})
+        self.assertEqual(len(fake.requests), 1)
+        (part,) = fake.requests[0][2]["input"]
+        self.assertEqual(base64.b64decode(part["data"]), data)
+        self.assertIn("voxtype-gemini: audio in=2.00s untrimmed\n", self.stderr.getvalue())
+        self.assertNotIn("(no speech)", self.stderr.getvalue())
+
+    def test_trim_field_other_values_still_trim(self):
+        data = testclips.to_wav_bytes(np.zeros(testclips.RATE * 2, dtype=np.float32), testclips.RATE)
+        fake = FakeGemini()
+        url = self.trimmed(fake)
+        status, body = self.post(url, self.wav_fields(data, ("trim", None, None, b"on")))
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"text": ""})
+        self.assertEqual(fake.requests, [])
+        self.assertIn("(no speech)", self.stderr.getvalue())
+
     def test_silence_is_collapsed_before_upstream(self):
         data = self.clip()
         expected = silence.trim(data, self.model, 300, 200, 0.5)
