@@ -2445,11 +2445,11 @@
         "treefmt-nix": "treefmt-nix_7"
       },
       "locked": {
-        "lastModified": 1795694915,
-        "narHash": "sha256-+gf60W/uaAdapbEwAd4F7WCJHhVrhlFXsle29eesnvk=",
+        "lastModified": 1795928654,
+        "narHash": "sha256-RxAqZWy+iHOB0CIzxKyJGu36l0GqyCQXCCNcuMFEU1c=",
         "owner": "noamsto",
         "repo": "prdash",
-        "rev": "ae568ecf38a56a1a0c4624ae54fd9f84323f1705",
+        "rev": "b83554bd197939c4ec658fa85e32b83d95983b2b",
         "type": "github"
       },
       "original": {
@@ -2815,11 +2815,11 @@
         "tmux-upstream": "tmux-upstream_2"
       },
       "locked": {
-        "lastModified": 1795770514,
-        "narHash": "sha256-XX37g7V1JAHDyctiJ7thcwn+UvNTnLjlx/MwRPP5tvY=",
+        "lastModified": 1795962916,
+        "narHash": "sha256-PAF3EtGX41B0k9OD60zF1KadAhIl2SCeqntT9yt6pHA=",
         "owner": "noamsto",
         "repo": "tmux-og",
-        "rev": "21257fb6b7eab8a8c63762fcc06d54d2d323130e",
+        "rev": "7aede01a2b8e2722bff7256f7b320d20f2d7f068",
         "type": "github"
       },
       "original": {
