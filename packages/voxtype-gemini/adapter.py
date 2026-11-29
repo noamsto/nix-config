@@ -173,7 +173,7 @@ def transcribe(config, audio, mime_type, prompt=None, trim=True):
     elif not trim:
         wav = silence.read_wav(audio)
         if wav is not None:
-            seconds_in = wav.seconds
+            seconds_in = seconds_sent = wav.seconds
         untrimmed = True
     vocabulary = list(config.vocabulary)
     if prompt:

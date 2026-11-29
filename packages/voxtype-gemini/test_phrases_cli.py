@@ -180,6 +180,15 @@ class FallbackTest(unittest.TestCase):
             t(SAMPLES, None)
         self.assertEqual(self.notes, [])
 
+    def test_local_fallback_empty_logs_empty(self):
+        t = self.transcriber(closed_port_url(), local=Local(text=""))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            result = t(SAMPLES, None)
+        self.assertEqual(result, "")
+        self.assertIn("fallback", err.getvalue())
+        self.assertIn("empty", err.getvalue())
+
     def test_empty_reply_logs_empty_not_ok(self):
         self.server.behave = lambda i, f: (200, {"text": ""}, {})
         t = self.transcriber(self.server.url)
