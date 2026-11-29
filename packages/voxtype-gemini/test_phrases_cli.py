@@ -98,6 +98,7 @@ class AdapterClientTest(unittest.TestCase):
         self.assertEqual(mime, "audio/wav")
         wav = silence.read_wav(data)
         self.assertEqual((wav.rate, wav.channels, wav.n_frames), (16000, 1, len(SAMPLES)))
+        self.assertEqual(req["trim"][1], b"off")
 
     def test_prompt_field_only_when_truthy(self):
         phrases.adapter_transcribe(self.server.url, SAMPLES, None)
@@ -178,6 +179,26 @@ class FallbackTest(unittest.TestCase):
         with self.quiet(), self.assertRaises(OSError):
             t(SAMPLES, None)
         self.assertEqual(self.notes, [])
+
+    def test_local_fallback_empty_logs_empty(self):
+        t = self.transcriber(closed_port_url(), local=Local(text=""))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            result = t(SAMPLES, None)
+        self.assertEqual(result, "")
+        self.assertIn("fallback", err.getvalue())
+        self.assertIn("empty", err.getvalue())
+
+    def test_empty_reply_logs_empty_not_ok(self):
+        self.server.behave = lambda i, f: (200, {"text": ""}, {})
+        t = self.transcriber(self.server.url)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            result = t(SAMPLES, None)
+        self.assertEqual(result, "")
+        self.assertIn("empty", err.getvalue())
+        self.assertNotIn(" ok", err.getvalue())
+        self.assertEqual(self.local.calls, [])
 
     def test_log_never_contains_text_or_prompt(self):
         self.server.behave = lambda i, f: (200, {"text": "SECRETREPLY"}, {})
@@ -403,8 +424,10 @@ class EndToEndTest(unittest.TestCase):
 
     def test_filler_only_reply_is_not_typed(self):
         self.server.behave = lambda i, f: (200, {"text": "hmm." if i == 0 else "real words"}, {})
-        self.run_main("--no-context")
+        err = self.run_main("--no-context")
         self.assertEqual(self.typed(), ["--", "real words "])
+        self.assertIn("phrase dropped: no text after filler filter", err)
+        self.assertNotIn("hmm", err)
 
     def test_pending_work_after_drain_returns_3_without_exiting(self):
         release = threading.Event()
@@ -433,6 +456,66 @@ class EndToEndTest(unittest.TestCase):
         self.assertEqual(self.typed(), [])
         self.assertIn("Please speak\n", err)
         self.assertIn("failed", err)
+
+
+class TrimmingAdapterEndToEndTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.model = os.environ["VOXTYPE_GEMINI_VAD_MODEL"]
+        cls.tmp = tempfile.mkdtemp()
+        a = cls.say("please open a new account for me today", "a.wav")
+        b = cls.say("and then close the old savings account", "b.wav")
+        signal = testclips.clip(16000, [("s", 0.3), ("a", a), ("s", 1.3), ("a", b), ("s", 0.3)])
+        cls.clip_path = os.path.join(cls.tmp, "clip.wav")
+        with open(cls.clip_path, "wb") as f:
+            f.write(testclips.to_wav_bytes(signal, 16000))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    @classmethod
+    def say(cls, text, name):
+        return testclips.to_16k(*testclips.speak(cls.tmp, "en-us", text, name))
+
+    def setUp(self):
+        self.typed_file = os.path.join(self.tmp, f"typed-{self.id()}")
+        self.wtype = os.path.join(self.tmp, f"wtype-{self.id()}")
+        with open(self.wtype, "w") as f:
+            f.write(f'#!/bin/sh\nprintf \'%s\\n\' "$@" >> "{self.typed_file}"\n')
+        os.chmod(self.wtype, os.stat(self.wtype).st_mode | stat.S_IXUSR)
+
+    def typed(self):
+        if not os.path.exists(self.typed_file):
+            return []
+        with open(self.typed_file) as f:
+            return f.read().splitlines()
+
+    def test_adapter_silence_trim_does_not_drop_client_cut_phrases(self):
+        """The adapter's silence trim must not drop phrases the client already cut."""
+        config = adapter.Config(api_key="k", port=0, trim=adapter.TrimConfig(vad_model=self.model))
+        server = adapter.make_server(config)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        rejected = silence.TrimResult(b"", 1.0, 0.0, speech=False, processed=True)
+        with (
+            mock.patch.object(adapter, "call_gemini", return_value="dictated words") as call_gemini,
+            mock.patch.object(silence, "trim", return_value=rejected),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            phrases.main(
+                [
+                    "--url", f"http://127.0.0.1:{server.server_address[1]}",
+                    "--input-file", self.clip_path,
+                    "--wtype", self.wtype,
+                    "--no-context",
+                ],
+                environ={"VOXTYPE_GEMINI_VAD_MODEL": self.model},
+            )  # fmt: skip
+
+        self.assertEqual(self.typed(), ["--", "dictated words ", "--", "dictated words "])
+        self.assertEqual(call_gemini.call_count, 2)
 
 
 if __name__ == "__main__":

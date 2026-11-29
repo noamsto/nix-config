@@ -276,7 +276,7 @@ def _multipart(fields):
 def adapter_transcribe(url, samples, prompt, timeout=30.0):
     pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2")
     wav = silence.write_wav(silence.Wav(VAD_RATE, 1, pcm.tobytes(), len(pcm)))
-    fields = [("file", "audio.wav", "audio/wav", wav)]
+    fields = [("file", "audio.wav", "audio/wav", wav), ("trim", None, None, b"off")]
     if prompt:
         fields.append(("prompt", None, None, prompt.encode()))
     content_type, body = _multipart(fields)
@@ -347,11 +347,12 @@ class FallbackTranscriber:
                 first_failure, self._down = not self._down, True
             if first_failure:
                 self._notify("Gemini unreachable, using local model")
-            log(f"phrase {seconds:.2f}s fallback ({type(exc).__name__})")
-            return self._local(samples, prompt)
+            text = self._local(samples, prompt)
+            log(f"phrase {seconds:.2f}s fallback ({type(exc).__name__}) {'ok' if text else 'empty'}")
+            return text
         with self._lock:
             self._down = False
-        log(f"phrase {seconds:.2f}s ok")
+        log(f"phrase {seconds:.2f}s {'ok' if text else 'empty'}")
         return text
 
 
@@ -463,6 +464,7 @@ def main(argv=None, environ=None):
     def emit(text):
         text = clean_text(text, args.fillers)
         if not text:
+            log("phrase dropped: no text after filler filter")
             return
         result = subprocess.run([args.wtype, "--", text + " "], check=False)
         if result.returncode:

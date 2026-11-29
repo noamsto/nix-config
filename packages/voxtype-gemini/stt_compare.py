@@ -4,9 +4,10 @@ Clips should be 16 kHz mono WAV, the format voxtype records.
 
 --segment instead measures what silence trimming and phrase splitting save: each
 clip is sent whole, trimmed, as VAD phrases, and as phrases with the previous
-phrase's transcript as context. The context variant runs phrases sequentially, so
-the previous transcript is always available: the IDEAL case of the live pipeline,
-which never waits for context and may send a phrase without it.
+phrase's transcript as context. Phrases are sent untrimmed, as the live pipeline
+sends them. The context variant runs phrases sequentially, so the previous
+transcript is always available: the IDEAL case of the live pipeline, which never
+waits for context and may send a phrase without it.
 """
 
 import argparse
@@ -141,7 +142,7 @@ def transcribe_phrases(config, data, wav, args, context=False):
     sent = 0.0
     previous = None
     for samples in segments:
-        result = adapter.transcribe(config, phrase_wav(samples), "audio/wav", prompt=previous)
+        result = adapter.transcribe(config, phrase_wav(samples), "audio/wav", prompt=previous, trim=False)
         sent += result.seconds_sent
         if result.text:
             texts.append(result.text)

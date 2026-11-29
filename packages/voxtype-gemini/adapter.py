@@ -61,6 +61,7 @@ class Result:
     text: str
     seconds_in: float
     seconds_sent: float
+    untrimmed: bool = False
 
 
 class UpstreamError(Exception):
@@ -152,9 +153,10 @@ def context_terms(prompt, vocabulary, limit=12):
     return terms[len(terms) - min(limit, len(terms)) :]
 
 
-def transcribe(config, audio, mime_type, prompt=None):
+def transcribe(config, audio, mime_type, prompt=None, trim=True):
     seconds_in = seconds_sent = 0.0
-    if config.trim:
+    untrimmed = False
+    if config.trim and trim:
         trimmed = silence.trim(
             audio,
             config.trim.vad_model,
@@ -168,6 +170,11 @@ def transcribe(config, audio, mime_type, prompt=None):
         if trimmed.processed:
             audio, mime_type = trimmed.audio, "audio/wav"
             seconds_sent = trimmed.seconds_sent
+    elif not trim:
+        wav = silence.read_wav(audio)
+        if wav is not None:
+            seconds_in = seconds_sent = wav.seconds
+        untrimmed = True
     vocabulary = list(config.vocabulary)
     if prompt:
         extra = context_terms(prompt, vocabulary)
@@ -188,7 +195,7 @@ def transcribe(config, audio, mime_type, prompt=None):
         [audio_part(audio, mime_type)],
         {"transcription_config": transcription},
     )
-    return Result(text, seconds_in, seconds_sent)
+    return Result(text, seconds_in, seconds_sent, untrimmed)
 
 
 def parse_multipart(content_type, body):
@@ -220,6 +227,8 @@ def make_handler(config):
             # Seconds only: never audio, transcript or prompt text.
             if not result.seconds_in:
                 line = "audio unprocessed"
+            elif result.untrimmed:
+                line = f"audio in={result.seconds_in:.2f}s untrimmed"
             else:
                 line = f"audio in={result.seconds_in:.2f}s sent={result.seconds_sent:.2f}s"
                 if not result.seconds_sent:
@@ -267,8 +276,9 @@ def make_handler(config):
             # a multipart prompt part has no bytes payload
             prompt_bytes = parts.get("prompt", (None, None))[1]
             prompt = prompt_bytes.decode("utf-8", errors="replace") if isinstance(prompt_bytes, bytes) else None
+            trim_bytes = parts.get("trim", (None, None))[1]
             try:
-                result = transcribe(config, audio, mime_type, prompt)
+                result = transcribe(config, audio, mime_type, prompt, trim=trim_bytes != b"off")
             except UpstreamError as err:
                 return self.reply(err.status, {"error": str(err)})
             self.log_audio(result)
