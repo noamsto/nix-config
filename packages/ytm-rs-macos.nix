@@ -3,7 +3,7 @@
   fetchurl,
   unzip,
 }: let
-  version = "2.0.2";
+  version = "0.4.0";
   system = stdenvNoCC.hostPlatform.system;
 
   arch =
@@ -17,8 +17,8 @@
     or (throw "ytm-rs-macos: unsupported system ${system}");
 
   hashes = {
-    aarch64 = "sha256-Y7Y3moqT1O9w5P9Qb0w8rLIHSyVRQgWsUbOudSMkeWI=";
-    x86_64 = "sha256-/CS/P97YmU+fLhsF5qwgIEKhf36jAtBM/HbGE6af1sw=";
+    aarch64 = "sha256-UnnVm0DF8fXDbmqm0VnTI71ZevQqLu5gYD/9H9TMWd0=";
+    x86_64 = "sha256-/y2X3nbFaR0lOiWwR4EfbEaaU5UtBjvIqLKl61jpqTM=";
   };
 in
   stdenvNoCC.mkDerivation {
