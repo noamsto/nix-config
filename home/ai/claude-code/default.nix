@@ -269,6 +269,9 @@ in {
         monthlyTarget = 30;
         inherit (osConfig.nix-config.ai.openrouter) keyFile;
       };
+      anthropic = lib.mkIf (osConfig.nix-config.ai.anthropic.adminKeyFile != null) {
+        inherit (osConfig.nix-config.ai.anthropic) adminKeyFile;
+      };
       inherit (osConfig.nix-config.ai.dispatcher) localModels;
     };
 

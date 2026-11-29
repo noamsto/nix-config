@@ -196,6 +196,11 @@
           default = null;
           description = "Absolute path to a file holding only the OpenRouter API key, readable by the user. Set, the dispatcher reads the key from it and pi's auth.json gets an openrouter entry that runs cat on it; null changes nothing. A string, not a path, so the key never lands in the Nix store.";
         };
+        anthropic.adminKeyFile = lib.mkOption {
+          type = lib.types.nullOr (lib.types.strMatching "/.*");
+          default = null;
+          description = "Absolute path to a file whose first line is an Anthropic Admin API key, readable by the user. Set, the dispatcher's budget refresh reads org-wide spend from Anthropic's cost report; null changes nothing. A string, not a path, so the key never lands in the Nix store.";
+        };
         claudeCode.autoModeAllow = lib.mkOption {
           type = lib.types.listOf lib.types.str;
           default = [];
