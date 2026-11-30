@@ -1146,7 +1146,8 @@ def cmd_gc(args):
         live, pin_hashes, holes, absent_roots = mark(
             jobs,
             memoised(lambda hash_: lookup(hash_, caches, fetch=fetch_text)),
-            flake=args.flake_dir,
+            # A bare name is a registry flake ref to nix; an absolute path is not.
+            flake=os.path.abspath(args.flake_dir),
             phases=phases,
         )
         rclone = rclone_binary()

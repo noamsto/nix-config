@@ -3,6 +3,7 @@ import contextlib
 import datetime
 import http.client
 import io
+import itertools
 import json
 import os
 import re
@@ -942,11 +943,15 @@ class MarkEvalTest(unittest.TestCase):
             "r3": {"k": f"/nix/store/{base('f')}"},
         }
         calls = []
+        counter = itertools.count()
+        lock = threading.Lock()
         barrier = threading.Barrier(2, timeout=5)
 
         def evaluate(selector, flake="."):
-            calls.append((selector, flake))
-            if len(calls) <= 2:
+            with lock:
+                index = next(counter)
+                calls.append((selector, flake))
+            if index < 2:
                 barrier.wait()
             return paths[selector]
 
@@ -987,9 +992,9 @@ class MarkEvalTest(unittest.TestCase):
 class EvalSelectorTest(unittest.TestCase):
     def test_flake_is_part_of_the_installable(self):
         with mock.patch.object(nc, "run_json", return_value={}) as run_json:
-            nc.eval_selector("sel", flake="pushed")
+            nc.eval_selector("sel", flake="/abs/pushed")
             nc.eval_selector("sel")
-        self.assertEqual(run_json.call_args_list[0].args[0][3], "pushed#sel")
+        self.assertEqual(run_json.call_args_list[0].args[0][3], "/abs/pushed#sel")
         self.assertEqual(run_json.call_args_list[1].args[0][3], ".#sel")
 
 
@@ -1336,7 +1341,7 @@ class GcCommandTest(unittest.TestCase):
                 mark=fake_mark, flake_dir=other,
             )
         self.assertEqual(seen["jobs"], jobs)
-        self.assertEqual(seen["flake"], other)
+        self.assertEqual(seen["flake"], os.path.abspath(other))
 
     def test_every_phase_prints_a_timing_line(self):
         _, out, _ = self.run_gc(
