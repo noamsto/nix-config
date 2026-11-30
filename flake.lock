@@ -995,11 +995,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796025758,
-        "narHash": "sha256-yoWlBB7XrQLUeD4NSl/GjZpGhG/5Hwe6e68b0KY4McE=",
+        "lastModified": 1796033040,
+        "narHash": "sha256-5b1JuXZQIUkZCEJV0a+W/Gj7+eYxyp+3X1oHz5pPv+o=",
         "owner": "noamsto",
         "repo": "forged",
-        "rev": "ba71b7e80b791e63c8747e6ef29f0fb1ee08f2ad",
+        "rev": "b1f9e8cc80f97e522e20c908baf7ccd21df671e4",
         "type": "github"
       },
       "original": {
