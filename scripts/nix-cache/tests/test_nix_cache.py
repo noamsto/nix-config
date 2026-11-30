@@ -7,10 +7,12 @@ import json
 import os
 import re
 import tempfile
+import threading
 import types
 import unittest
 import urllib.error
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 import nix_cache as nc
@@ -355,6 +357,13 @@ class PlanGcTest(unittest.TestCase):
         self.assertEqual(
             plan.delete_narinfos, [f"{H['c']}.narinfo", f"{H['d']}.narinfo"]
         )
+
+    def test_plan_counts_live_kept_and_budget_evicted(self):
+        objs = self.pair("a") + self.pair("b", age=2 * DAY) + self.pair("c", age=2 * DAY)
+        plan = self.plan(objs, live={H["a"]}, budget=0, force=True)
+        self.assertEqual((plan.live_kept, plan.budget_evicted), (1, 2))
+        plan = self.plan(objs, live={H["a"]}, budget=BIG, force=True)
+        self.assertEqual((plan.live_kept, plan.budget_evicted), (1, 0))
 
     def test_budget_evicts_oldest_non_live_first(self):
         # All inside grace; 4 pairs of 20 bytes = 80. Budget 50 forces two out.
@@ -878,12 +887,12 @@ class MarkTest(unittest.TestCase):
             return "absent", None
 
         paths = {f"r{i}": f"/nix/store/{base(c)}" for i, c in enumerate(roots)}
-        jobs = {"sys": {"roots": ["sel"], "pins": ["pins"]}}
+        jobs = {"sys": {"roots": ["sel"], "pins": []}}
         with (
-            mock.patch.object(nc, "eval_pins", lambda selector: {}),
-            mock.patch.object(nc, "eval_selector", lambda selector: paths),
+            contextlib.redirect_stdout(io.StringIO()),
+            mock.patch.object(nc, "eval_selector", lambda selector, flake=".": paths),
         ):
-            return nc.mark(jobs, lookup_fn)
+            return nc.mark(jobs, lookup_fn, phases=nc.Phases(out=lambda line: None))
 
     def test_root_in_r2_is_live(self):
         live, _, holes, absent_roots = self.run_mark("a", "a")
@@ -901,6 +910,119 @@ class MarkTest(unittest.TestCase):
         self.assertEqual(live, {H["a"]})
         self.assertEqual(holes, {H["b"]})
         self.assertEqual(absent_roots, set())
+
+
+class MarkEvalTest(unittest.TestCase):
+    JOBS: ClassVar[dict] = {
+        "x": {"roots": ["r1", "r2"], "pins": ["p1"]},
+        "y": {"roots": ["r2", "r3"], "pins": ["p2"]},
+    }
+
+    def run_mark(self, evaluate, flake="."):
+        def lookup_fn(hash_):
+            return "r2", nc.parse_narinfo(narinfo_text(hash_[0]))
+
+        out = io.StringIO()
+        with (
+            contextlib.redirect_stdout(out),
+            mock.patch.object(nc, "eval_selector", evaluate),
+        ):
+            result = nc.mark(
+                self.JOBS, lookup_fn, flake=flake,
+                phases=nc.Phases(out=lambda line: None),
+            )
+        return result, out.getvalue()
+
+    def test_selectors_evaluate_concurrently_with_flake_and_same_result(self):
+        paths = {
+            "p1": {"": f"/nix/store/{base('a')}"},
+            "p2": {"": f"/nix/store/{base('b')}"},
+            "r1": {"k": f"/nix/store/{base('c')}"},
+            "r2": {"k": f"/nix/store/{base('d')}"},
+            "r3": {"k": f"/nix/store/{base('f')}"},
+        }
+        calls = []
+        barrier = threading.Barrier(2, timeout=5)
+
+        def evaluate(selector, flake="."):
+            calls.append((selector, flake))
+            if len(calls) <= 2:
+                barrier.wait()
+            return paths[selector]
+
+        (live, pins, holes, absent), out = self.run_mark(evaluate, flake="pushed")
+        self.assertEqual(sorted(calls), sorted((s, "pushed") for s in paths))
+        self.assertEqual(live, {H[c] for c in "abcdf"})
+        self.assertEqual(pins, {H["a"], H["b"]})
+        self.assertEqual((holes, absent), (set(), set()))
+        for selector in paths:
+            self.assertRegex(out, rf"eval {selector}: \d+\.\ds")
+
+    def test_failed_eval_still_raises(self):
+        def evaluate(selector, flake="."):
+            if selector == "r3":
+                raise nc.EvalError("boom")
+            return {"": f"/nix/store/{base('a')}", "k": f"/nix/store/{base('a')}"}
+
+        with self.assertRaises(nc.EvalError):
+            self.run_mark(evaluate)
+
+    def test_null_root_attribute_still_raises(self):
+        def evaluate(selector, flake="."):
+            if selector.startswith("r"):
+                return {"k": None}
+            return {"": f"/nix/store/{base('a')}"}
+
+        with self.assertRaises(nc.EvalError):
+            self.run_mark(evaluate)
+
+    def test_pin_without_a_path_still_raises(self):
+        def evaluate(selector, flake="."):
+            return {"k": f"/nix/store/{base('a')}"}
+
+        with self.assertRaises(nc.EvalError):
+            self.run_mark(evaluate)
+
+
+class EvalSelectorTest(unittest.TestCase):
+    def test_flake_is_part_of_the_installable(self):
+        with mock.patch.object(nc, "run_json", return_value={}) as run_json:
+            nc.eval_selector("sel", flake="pushed")
+            nc.eval_selector("sel")
+        self.assertEqual(run_json.call_args_list[0].args[0][3], "pushed#sel")
+        self.assertEqual(run_json.call_args_list[1].args[0][3], ".#sel")
+
+
+class PhasesTest(unittest.TestCase):
+    def test_prints_elapsed_since_the_previous_phase(self):
+        ticks = iter([10.0, 12.5, 13.0])
+        lines = []
+        phases = nc.Phases(clock=lambda: next(ticks), out=lines.append)
+        phases.done("eval", "3 selectors")
+        phases.done("walk", "7 nodes")
+        self.assertEqual(
+            lines, ["phase eval: 2.5s (3 selectors)", "phase walk: 0.5s (7 nodes)"]
+        )
+
+
+class MemoisedTest(unittest.TestCase):
+    def test_calls_once_per_key(self):
+        calls = []
+        cached = nc.memoised(lambda k: calls.append(k) or k.upper())
+        self.assertEqual([cached("a"), cached("a"), cached("b")], ["A", "A", "B"])
+        self.assertEqual(calls, ["a", "b"])
+
+
+class FetchNarinfosTest(unittest.TestCase):
+    def test_max_workers_does_not_change_the_result(self):
+        def fetch(url):
+            return None if url.endswith("/b") else url
+
+        for workers in (1, 32):
+            self.assertEqual(
+                nc.fetch_narinfos(["a", "b"], "https://r2/", fetch, max_workers=workers),
+                {"a": "https://r2/a"},
+            )
 
 
 class RealiseTest(unittest.TestCase):
@@ -953,6 +1075,7 @@ def enter_fake_repo(stack):
     with open(os.path.join(root, "scripts/nix-cache/roots.json"), "w") as handle:
         json.dump(jobs, handle)
     stack.enter_context(mock.patch.object(nc, "REPO_ROOT", root))
+    return root
 
 
 class CmdPushTest(unittest.TestCase):
@@ -1078,6 +1201,7 @@ class CmdPushTest(unittest.TestCase):
 class GcCommandTest(unittest.TestCase):
     def args(self, delete=True, warn_over_limit=False):
         return argparse.Namespace(
+            flake_dir=self.flake_dir,
             secrets={"R2_ACCESS_KEY_ID": "id", "R2_SECRET_ACCESS_KEY": "secret"},
             r2_bucket="bucket",
             r2_endpoint="https://endpoint",
@@ -1090,7 +1214,7 @@ class GcCommandTest(unittest.TestCase):
 
     def run_gc(self, listings, fetches, holes=(), live=(), state=None,
                write_error=None, read_error=None, delete=True,
-               warn_over_limit=False, absent=()):
+               warn_over_limit=False, absent=(), mark=None, flake_dir=None):
         """Returns (code, stdout, deletes); `self.events` is the ordered log of
         state writes and deletes, `self.writes` the states written."""
         deletes = []
@@ -1117,17 +1241,23 @@ class GcCommandTest(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         patches = {
             "load_caches": lambda root: CACHES,
-            "mark": lambda jobs, fn: (set(live), set(), set(holes), set(absent)),
+            "mark": mark or (
+                lambda jobs, fn, **kwargs: (
+                    set(live), set(), set(holes), set(absent)
+                )
+            ),
             "rclone_binary": lambda: "/fake/rclone",
             "r2_env": lambda endpoint, creds: {},
             "list_objects": lambda remote, rclone, env: next(list_calls),
-            "fetch_narinfos": lambda keys, base_url, fetch=None: next(fetch_calls),
+            "fetch_narinfos": lambda keys, base_url, fetch=None, max_workers=None: (
+                next(fetch_calls)
+            ),
             "rclone_delete": delete_keys,
             "read_gc_state": read_state,
             "write_gc_state": write_state,
         }
         with contextlib.ExitStack() as stack:
-            enter_fake_repo(stack)
+            self.flake_dir = flake_dir or enter_fake_repo(stack)
             for name, value in patches.items():
                 stack.enter_context(mock.patch.object(nc, name, value))
             stack.enter_context(contextlib.redirect_stdout(out))
@@ -1188,6 +1318,36 @@ class GcCommandTest(unittest.TestCase):
         )
         self.assertEqual(code, 1)
         self.assertIn("::error::gc aborted: reference found on no cache", out)
+
+    def test_roots_and_flake_come_from_flake_dir(self):
+        seen = {}
+
+        def fake_mark(jobs, fn, **kwargs):
+            seen.update(jobs=jobs, **kwargs)
+            return set(), set(), set(), set()
+
+        with tempfile.TemporaryDirectory() as other:
+            os.makedirs(os.path.join(other, "scripts/nix-cache"))
+            jobs = {"other": {"roots": ["r"], "pins": []}}
+            with open(os.path.join(other, "scripts/nix-cache/roots.json"), "w") as f:
+                json.dump(jobs, f)
+            self.run_gc(
+                [self.old_pair_listing()], [self.texts()], delete=False,
+                mark=fake_mark, flake_dir=other,
+            )
+        self.assertEqual(seen["jobs"], jobs)
+        self.assertEqual(seen["flake"], other)
+
+    def test_every_phase_prints_a_timing_line(self):
+        _, out, _ = self.run_gc(
+            [self.old_pair_listing()], [self.texts()], live={H["b"]}, delete=False
+        )
+        for name in ("list", "narinfo fetch", "state", "plan"):
+            self.assertRegex(out, rf"phase {name}: \d+\.\ds \(")
+
+    def test_plan_counters_print_on_an_over_limit_abort(self):
+        _, out, _ = self.run_over_limit(delete=False)
+        self.assertIn("plan: 1 narinfos kept as live, 0 evicted by budget", out)
 
     def test_live_count_is_printed(self):
         code, out, _ = self.run_gc(

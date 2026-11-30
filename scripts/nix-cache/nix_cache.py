@@ -16,12 +16,15 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
 
 USER_AGENT = "nix-config-nix-cache/1"
 MAX_CONCURRENCY = 8
+EVAL_CONCURRENCY = 4
+GC_FETCH_CONCURRENCY = 32
 STORE_DIR = "/nix/store"
 RETRY_DELAYS = (1, 2, 4)
 HASH_RE = re.compile(r"[0-9a-df-np-sv-z]{32}")
@@ -140,9 +143,23 @@ def load_caches(repo_root):
     return Caches(r2_url, data["r2"]["publicKey"], upstreams)
 
 
-def eval_selector(selector):
-    cmd = ["nix", "eval", "--json", f".#{selector}", "--apply", EVAL_APPLY]
+def eval_selector(selector, flake="."):
+    cmd = ["nix", "eval", "--json", f"{flake}#{selector}", "--apply", EVAL_APPLY]
     return run_json(cmd, EvalError)
+
+
+class Phases:
+    """Prints how long each step took, measured from the previous step's end."""
+
+    def __init__(self, clock=time.monotonic, out=print):
+        self.clock = clock
+        self.out = out
+        self.last = clock()
+
+    def done(self, name, detail):
+        now = self.clock()
+        self.out(f"phase {name}: {now - self.last:.1f}s ({detail})")
+        self.last = now
 
 
 def local_path_info(hash_):
@@ -597,12 +614,12 @@ def classify(uploaded, nodes, pin_hashes):
     return Verdict(failures, warnings)
 
 
-def eval_roots(selectors):
+def eval_roots(selectors, flake="."):
     """Roots tolerate a selector or attribute that fails to evaluate."""
     paths = []
     for selector in selectors:
         try:
-            result = eval_selector(selector)
+            result = eval_selector(selector, flake)
         except EvalError as err:
             print(f"::warning::skipping root {selector}: {err}")
             continue
@@ -614,12 +631,13 @@ def eval_roots(selectors):
     return paths
 
 
-def eval_pins(selectors):
+def eval_pins(selectors, flake=".", evaluate=None):
     """selector -> output path. No tolerance: a pin without a path could
     never be checked against R2."""
+    evaluate = evaluate or (lambda selector: eval_selector(selector, flake))
     pins = {}
     for selector in selectors:
-        path = eval_selector(selector).get("")
+        path = evaluate(selector).get("")
         if path is None:
             raise EvalError(f"pin {selector} does not evaluate to one output path")
         pins[selector] = path
@@ -749,6 +767,8 @@ class GcPlan:
     retained_bytes: int
     abort_reason: str | None = None
     over_limit: bool = False
+    live_kept: int = 0
+    budget_evicted: int = 0
 
 
 GC_HOUR = datetime.timedelta(hours=1)
@@ -877,6 +897,8 @@ def plan_gc(
         return k[: -len(".narinfo")] in live
 
     kept = {k for k in narinfos if is_live(k) or narinfo_age(k) <= grace}
+    live_kept = sum(is_live(k) for k in kept)
+    budget_evicted = 0
     # A kept narinfo must keep everything it references.
     stack = list(kept)
     while stack:
@@ -910,6 +932,7 @@ def plan_gc(
         while heap and retained > budget:
             _, k = heapq.heappop(heap)
             kept.discard(k)
+            budget_evicted += 1
             retained -= narinfos[k].size
             url = url_of[k]
             refcount[url] -= 1
@@ -939,12 +962,16 @@ def plan_gc(
     delete_nars = sorted(set(nars) - kept_nars)
     deleted = len(delete_narinfos) + len(delete_nars)
     if not force and deleted / len(counted) > GC_MAX_DELETE_FRACTION:
-        return abort(
+        return GcPlan(
+            [], [], total_bytes,
             f"would delete {deleted} of {len(counted)} objects "
             f"(over {GC_MAX_DELETE_FRACTION:.0%}); pass --force to override",
-            over_limit=True,
+            True, live_kept, budget_evicted,
         )
-    return GcPlan(delete_narinfos, delete_nars, retained)
+    return GcPlan(
+        delete_narinfos, delete_nars, retained,
+        live_kept=live_kept, budget_evicted=budget_evicted,
+    )
 
 
 def rclone_delete(keys, remote, rclone, env):
@@ -1031,30 +1058,49 @@ def write_gc_state(last_live, remote, rclone, env):
         os.unlink(path)
 
 
-def fetch_narinfos(keys, base_url, fetch=fetch_text):
+def fetch_narinfos(keys, base_url, fetch=fetch_text, max_workers=MAX_CONCURRENCY):
     """key -> text for each narinfo that exists; a key answering 404 is left out."""
     keys = list(keys)
     base = base_url.rstrip("/")
-    with concurrent.futures.ThreadPoolExecutor(MAX_CONCURRENCY) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers) as pool:
         texts = pool.map(lambda k: fetch(f"{base}/{k}"), keys)
         return {k: t for k, t in zip(keys, texts) if t is not None}
 
 
-def mark(jobs, lookup_fn):
+def mark(jobs, lookup_fn, flake=".", phases=None):
     """(live hashes, pin hashes, reference holes, absent roots) over every job.
     An absent root is a root found on no cache; walk does not expand it, so its
     closure is missing from the live set. Roots are strict: an evaluation error
     or a null attribute raises EvalError."""
+    phases = phases or Phases()
+    selectors = sorted(
+        {s for job in jobs.values() for s in job["pins"] + job["roots"]}
+    )
+
+    def evaluate(selector):
+        start = time.monotonic()
+        try:
+            return eval_selector(selector, flake)
+        finally:
+            print(f"eval {selector}: {time.monotonic() - start:.1f}s")
+
+    with concurrent.futures.ThreadPoolExecutor(EVAL_CONCURRENCY) as pool:
+        futures = {s: pool.submit(evaluate, s) for s in selectors}
+    results = {s: f.result() for s, f in futures.items()}
+    phases.done("eval", f"{len(selectors)} selectors")
+
     live, pin_hashes, holes, absent_roots = set(), set(), set(), set()
+    walked = 0
     for job in jobs.values():
-        pins = eval_pins(job["pins"])
+        pins = eval_pins(job["pins"], evaluate=results.__getitem__)
         roots = list(pins.values())
         for selector in job["roots"]:
-            for attr, path in eval_selector(selector).items():
+            for attr, path in results[selector].items():
                 if path is None:
                     raise EvalError(f"root {selector}.{attr} does not evaluate")
                 roots.append(path)
         nodes = walk(roots, lookup_fn)
+        walked += len(nodes)
         pin_hashes |= {hash_of(p) for p in pins.values()}
         for hash_, node in nodes.items():
             if node.kind == "r2":
@@ -1063,7 +1109,22 @@ def mark(jobs, lookup_fn):
                 holes.add(hash_)
             elif node.kind == "absent":
                 absent_roots.add(node.name)
+    phases.done("walk", f"{walked} nodes")
     return live | pin_hashes, pin_hashes, holes, absent_roots
+
+
+def memoised(fn):
+    cache, lock = {}, threading.Lock()
+
+    def cached(key):
+        with lock:
+            if key in cache:
+                return cache[key]
+        value = fn(key)
+        with lock:
+            return cache.setdefault(key, value)
+
+    return cached
 
 
 def cmd_gc(args):
@@ -1075,23 +1136,33 @@ def cmd_gc(args):
     if not args.r2_endpoint:
         return fail("R2_ENDPOINT is not set (or pass --r2-endpoint)")
 
-    with open(os.path.join(REPO_ROOT, "scripts/nix-cache/roots.json")) as handle:
+    roots_path = os.path.join(args.flake_dir, "scripts/nix-cache/roots.json")
+    with open(roots_path) as handle:
         jobs = json.load(handle)
     caches = load_caches(REPO_ROOT)
+    phases = Phases()
 
     try:
         live, pin_hashes, holes, absent_roots = mark(
-            jobs, lambda hash_: lookup(hash_, caches, fetch=fetch_text)
+            jobs,
+            memoised(lambda hash_: lookup(hash_, caches, fetch=fetch_text)),
+            flake=args.flake_dir,
+            phases=phases,
         )
         rclone = rclone_binary()
         env = r2_env(args.r2_endpoint, args.secrets)
         remote = f"r2:{args.r2_bucket}"
 
         objects = list_objects(remote, rclone, env)
+        phases.done("list", f"{len(objects)} objects")
         texts = fetch_narinfos(
-            (o.key for o in objects if is_narinfo_key(o.key)), caches.r2_url
+            (o.key for o in objects if is_narinfo_key(o.key)),
+            caches.r2_url,
+            max_workers=GC_FETCH_CONCURRENCY,
         )
+        phases.done("narinfo fetch", f"{len(texts)} narinfos")
         last_live = read_gc_state(objects, remote, rclone, env)
+        phases.done("state", f"{len(last_live)} entries")
     except (FetchError, EvalError, RuntimeError) as err:
         print(f"::error::gc aborted: {err}")
         return fail(str(err))
@@ -1108,6 +1179,11 @@ def cmd_gc(args):
     plan = plan_gc(
         objects, texts, live, pin_hashes, holes, args.force, now,
         datetime.timedelta(days=args.grace_days), args.budget_bytes, last_live,
+    )
+    phases.done("plan", f"{len(objects)} objects")
+    print(
+        f"plan: {plan.live_kept} narinfos kept as live, "
+        f"{plan.budget_evicted} evicted by budget"
     )
     # Recorded on every run, dry runs and aborts included: the live set is
     # valid either way, and a state that skipped them would leave the first
@@ -1185,6 +1261,7 @@ def build_parser():
     p.add_argument("--delete", action="store_true", help="delete; default is a dry run")
     p.add_argument("--force", action="store_true", help="allow deleting over 60%% of objects")
     p.add_argument("--warn-over-limit", action="store_true", help="a dry run reports an over-limit plan as a warning, not a failure")
+    p.add_argument("--flake-dir", default=".", help="checkout whose flake and roots.json gc evaluates")
     p.add_argument("--grace-days", type=float, default=3)
     p.add_argument("--budget-bytes", type=int, default=7 * 10**9)
     p.add_argument("--r2-bucket", default=os.environ.get("R2_BUCKET"))
