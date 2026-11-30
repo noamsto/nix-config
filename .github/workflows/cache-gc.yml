@@ -2,8 +2,9 @@ name: Cache GC
 
 # Mark-and-sweep garbage collection of the R2 binary cache
 # (scripts/nix-cache/nix_cache.py gc). It evaluates HEAD unless HEAD's Check push
-# run did not succeed (its roots reach R2 only when that run succeeds), then the
-# newest main commit whose push run succeeded. Bot merges start no push run: their
+# run is still running (its roots reach R2 only when that run finishes), then the
+# newest main commit whose push run succeeded. A push run that already failed still
+# evaluates HEAD, so its absent roots abort a deleting run. Bot merges start no push run: their
 # roots were pushed beforehand, so HEAD is safe. The script itself comes from HEAD.
 # A dry-run report unless deletion is asked for: on the schedule by the repository variable NIX_CACHE_GC_DELETE = 'true', on
 # a dispatch by its delete input alone. Uses the R2 credentials only, never the
@@ -49,7 +50,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          pending=$(gh run list -R "$GITHUB_REPOSITORY" --workflow check.yml --commit "$GITHUB_SHA" --event push --json status,conclusion --jq '[.[] | select(.status != "completed" or .conclusion != "success")] | length')
+          pending=$(gh run list -R "$GITHUB_REPOSITORY" --workflow check.yml --commit "$GITHUB_SHA" --event push --json status --jq '[.[] | select(.status != "completed")] | length')
           if [ "$pending" = 0 ]; then
             sha=$GITHUB_SHA
           else
