@@ -1,8 +1,12 @@
 name: Cache GC
 
 # Mark-and-sweep garbage collection of the R2 binary cache
-# (scripts/nix-cache/nix_cache.py gc). A dry-run report unless deletion is asked
-# for: on the schedule by the repository variable NIX_CACHE_GC_DELETE = 'true', on
+# (scripts/nix-cache/nix_cache.py gc). It evaluates HEAD unless HEAD's Check push
+# run is still running (its roots reach R2 only when that run finishes), then the
+# newest main commit whose push run succeeded. A push run that already failed still
+# evaluates HEAD, so its absent roots abort a deleting run. Bot merges start no push run: their
+# roots were pushed beforehand, so HEAD is safe. The script itself comes from HEAD.
+# A dry-run report unless deletion is asked for: on the schedule by the repository variable NIX_CACHE_GC_DELETE = 'true', on
 # a dispatch by its delete input alone. Uses the R2 credentials only, never the
 # signing key. A scheduled dry run reports an over-limit plan as a warning
 # instead of failing; delete runs and manual dispatches still fail on it.
@@ -23,6 +27,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: cache-gc
@@ -38,9 +43,36 @@ jobs:
     # main only: a dispatch from another branch gets no run, so no branch's code sees the credentials.
     if: ${{ github.ref == 'refs/heads/main' && !github.event.repository.private }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
+      - name: Select the commit to evaluate
+        id: pushed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pending=$(gh run list -R "$GITHUB_REPOSITORY" --workflow check.yml --commit "$GITHUB_SHA" --event push --json status --jq '[.[] | select(.status != "completed")] | length')
+          if [ "$pending" = 0 ]; then
+            sha=$GITHUB_SHA
+          else
+            sha=$(gh run list -R "$GITHUB_REPOSITORY" --workflow check.yml --branch main --event push --status success --limit 1 --json headSha --jq '.[0].headSha // empty')
+            if [ -z "$sha" ]; then
+              echo "::warning::No successful Check push run found on main; the gc evaluates main HEAD and roots whose push is still pending will report as absent (expected in this fallback)."
+              sha=$GITHUB_SHA
+            fi
+          fi
+          if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::Unexpected commit sha: $sha"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.pushed.outputs.sha }}
+          path: pushed
+          persist-credentials: false
 
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
         with:
@@ -51,4 +83,4 @@ jobs:
         env:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: python3 scripts/nix-cache/nix_cache.py gc ${{ (github.event_name == 'workflow_dispatch' && inputs.delete || github.event_name == 'schedule' && vars.NIX_CACHE_GC_DELETE == 'true') && '--delete' || '' }} ${{ inputs.force && '--force' || '' }} ${{ github.event_name == 'schedule' && '--warn-over-limit' || '' }}
+        run: python3 scripts/nix-cache/nix_cache.py gc --flake-dir pushed ${{ (github.event_name == 'workflow_dispatch' && inputs.delete || github.event_name == 'schedule' && vars.NIX_CACHE_GC_DELETE == 'true') && '--delete' || '' }} ${{ inputs.force && '--force' || '' }} ${{ github.event_name == 'schedule' && '--warn-over-limit' || '' }}
