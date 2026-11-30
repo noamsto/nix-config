@@ -1336,12 +1336,14 @@ class GcCommandTest(unittest.TestCase):
             jobs = {"other": {"roots": ["r"], "pins": []}}
             with open(os.path.join(other, "scripts/nix-cache/roots.json"), "w") as f:
                 json.dump(jobs, f)
-            self.run_gc(
-                [self.old_pair_listing()], [self.texts()], delete=False,
-                mark=fake_mark, flake_dir=other,
-            )
-        self.assertEqual(seen["jobs"], jobs)
-        self.assertEqual(seen["flake"], os.path.abspath(other))
+            with contextlib.chdir(os.path.dirname(other)):
+                self.run_gc(
+                    [self.old_pair_listing()], [self.texts()], delete=False,
+                    mark=fake_mark, flake_dir=os.path.basename(other),
+                )
+            self.assertEqual(seen["jobs"], jobs)
+            self.assertEqual(os.path.realpath(seen["flake"]), os.path.realpath(other))
+            self.assertTrue(os.path.isabs(seen["flake"]))
 
     def test_every_phase_prints_a_timing_line(self):
         _, out, _ = self.run_gc(
