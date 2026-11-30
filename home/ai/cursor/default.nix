@@ -17,20 +17,14 @@
     inherit (inputs) dispatcher;
   };
 
-  aeye = import ../hookyard/aeye.nix {
-    inherit pkgs;
-    aeye = inputs.tmux-og.inputs.aeye;
-  };
-  aeye-cursor = "${aeye.tree}/adapters/cursor";
-
   # The dispatcher's cursor-worker backstop. Cursor exposes no session-end
   # event, so its `stop` (end-of-turn) hook stands in: `--turn-end` posts
   # `exited` for a worker that stopped without reporting, and leaves a
   # `blocked` one alone because that worker is waiting, not gone.
   #
   # Wrapped rather than pointed at directly, for two reasons. Hooks run with a
-  # bare environment, and the script shells out to jq/git/tmux/dd. And aeye's
-  # installer strips every hooks.json entry whose command contains
+  # bare environment, and the script shells out to jq/git/tmux/dd. And
+  # aeyeCursorStaleHooks strips every hooks.json entry whose command contains
   # `/adapters/cursor/scripts/` — the dispatcher's script lives at exactly that
   # path, so a direct reference would be deleted on the next activation.
   dispatcherCursorNotify = pkgs.writeShellApplication {
@@ -39,6 +33,8 @@
     text = ''exec ${inputs.dispatcher}/adapters/cursor/scripts/dispatch-notify.sh "$@"'';
   };
 in {
+  imports = [inputs.tmux-og.inputs.aeye.homeModules.default];
+
   home = {
     # Cursor CLI (`cursor-agent`). Auth is out of band — run
     # `cursor-agent login` once; there's no secret to manage in Nix.
@@ -73,25 +69,37 @@ in {
       ".cursor/agents".source = agents;
     };
 
-    # aeye's Cursor adapter (noamsto/aeye#169): merge its hook entries into
-    # ~/.cursor/hooks.json. Runs on EVERY activation, unlike the marker-guarded
-    # codex blocks — install.sh strips prior aeye entries (matched on
-    # /adapters/cursor/scripts/ in the command) and re-appends pointing at the
-    # current store path, so an aeye bump never leaves dangling hook commands.
-    # aeye.tree has no postToolUse rows (those route through hookyard), so this
-    # writes sessionStart entries only. Unrelated user entries are preserved;
-    # a malformed hooks.json fails the merge loudly instead of clobbering.
-    # install.sh also links the aeye-diagrams / aeye-image-gallery skills into
-    # ~/.cursor/skills. Hooks find `aeye` + `resvg` on PATH via lazytmux's
-    # carouselDiagramTools. PATH is pinned for the activation env, which
-    # doesn't guarantee jq.
+    # aeye's Cursor hooks now come from hookyard through aeye's home module
+    # (imported above), which also links the aeye-diagrams / aeye-image-gallery
+    # skills into ~/.cursor/skills. Hooks find `aeye` + `resvg` on PATH via
+    # lazytmux's carouselDiagramTools. This activation only removes rows an
+    # older aeye installer left in ~/.cursor/hooks.json (matched on
+    # /adapters/cursor/scripts/ in the command), whose store paths dangle after
+    # a bump. Every writer strips only its own marker, so they commute. A
+    # malformed hooks.json fails loudly instead of being clobbered; an absent
+    # one is left absent.
     activation = {
-      aeyeCursorHooks = lib.hm.dag.entryAfter ["writeBoundary"] ''
-        run env PATH="${lib.makeBinPath [pkgs.jq pkgs.coreutils]}:$PATH" ${aeye-cursor}/install.sh
+      aeyeCursorStaleHooks = lib.hm.dag.entryAfter ["writeBoundary"] ''
+        hooks_file="$HOME/.cursor/hooks.json"
+        if [ -f "$hooks_file" ]; then
+          ${pkgs.jq}/bin/jq empty "$hooks_file" >/dev/null 2>&1 || {
+            echo "aeyeCursorStaleHooks: $hooks_file is not valid JSON — refusing to rewrite it" >&2
+            exit 1
+          }
+          run ${pkgs.jq}/bin/jq '
+            if .hooks then
+              .hooks |= with_entries(.value |= map(select(
+                (.command | type) != "string"
+                or (.command | contains("/adapters/cursor/scripts/") | not)
+              )))
+            else . end
+          ' "$hooks_file" >"$hooks_file.tmp"
+          run mv "$hooks_file.tmp" "$hooks_file"
+        fi
       '';
 
       # Merge the dispatcher's `stop` hook into the same shared hooks.json.
-      # aeye, hookyard and this merger each strip only their own marker before
+      # hookyard and this merger each strip only their own marker before
       # re-appending, so they commute and need no ordering.
       dispatcherCursorStopHook = lib.hm.dag.entryAfter ["writeBoundary"] ''
         hooks_file="$HOME/.cursor/hooks.json"
