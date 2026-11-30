@@ -64,6 +64,22 @@ update:
 update-local *inputs:
     nix flake update --accept-flake-config {{inputs}}
 
+# Bump flake inputs from my own GitHub repos locally
+update-oss:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out=$(jq -r '.nodes as $n | .nodes.root.inputs | to_entries[]
+      | select(.value | type == "string")
+      | select($n[.value].locked.owner == "noamsto" and ($n[.value].original.rev == null))
+      | .key' flake.lock)
+    if [ -z "$out" ]; then
+      echo "❌ No unpinned noamsto inputs found in flake.lock" >&2
+      exit 1
+    fi
+    mapfile -t names <<<"$out"
+    printf 'Bumping: %s\n' "${names[*]}"
+    just update-local "${names[@]}"
+
 # Enter development shell
 dev:
     nix develop
@@ -208,5 +224,6 @@ help:
     @echo "just clean            # Clean build artifacts"
     @echo "just update           # Run the update bot on demand (tens of minutes)"
     @echo "just update-local     # Bump flake inputs locally, skipping the bot"
+    @echo "just update-oss       # Bump only my own GitHub flake inputs locally"
     @echo ""
     @echo "📖 Run 'just --list' for all available commands"
