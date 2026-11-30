@@ -369,7 +369,9 @@ in {
               set -l mtime 0
               test -f $cache_file; and set mtime (stat -c %Y $cache_file)
               if test (math (date +%s) - $mtime) -gt 30
-                  gh pr list --state open --limit 100 --json number,title 2>/dev/null \
+                  set -l pr_cmd gh
+                  command -q forged; and set pr_cmd forged
+                  $pr_cmd pr list --state open --limit 100 --json number,title 2>/dev/null \
                     | jq -r 'sort_by(.number) | reverse[] | "pr:\(.number)\t\(.title)"' 2>/dev/null >$cache_file
               end
               command cat $cache_file 2>/dev/null
