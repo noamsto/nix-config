@@ -8,8 +8,9 @@
 # second invocation deletes the first one's rows instead of merging with them.
 # The assertion below enforces that.
 #
-# aeye is one consumer: its `post_tool` handlers are declared in ./aeye.nix
-# and contributed below via `manifests`. Its Claude Code registration reaches
+# aeye is one consumer: its Claude Code and Codex `post_tool` handlers are
+# declared in ./aeye.nix and contributed below via `manifests`; its Cursor
+# ones come from aeye's own home module. Its Claude Code registration reaches
 # `--settings` through `claudeOverlay.merged`, wired in
 # ../claude-code/default.nix, not through a file this module writes.
 #
@@ -58,7 +59,9 @@ in {
     # Generate the manifest (`pkgs.writeText`) with the handler's own store
     # path: `install` stats every `exec`, and a failed stat aborts the switch.
     # Namespace handler ids — `manifest.Merge` errors on a duplicate across
-    # manifests, which also aborts. ../cursor's two entries write the same
+    # manifests, which also aborts. aeye's cursor handlers come from its own
+    # manifest via its home module (imported in ../cursor), not ./aeye.nix.
+    # hookyard and ../cursor's dispatcher entry write the same
     # `~/.cursor/hooks.json`, but every writer strips only its own marker, so
     # the order does not matter.
     manifests = [aeye.manifest];

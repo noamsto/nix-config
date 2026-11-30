@@ -1,5 +1,5 @@
 # aeye's post_tool handlers (images.sh, diagrams.sh) as a hookyard manifest,
-# plus the aeye tree the claude-code, codex and cursor modules load natively.
+# plus the aeye tree the claude-code and codex modules load natively.
 # A plain function rather than a module, so every importer gets the same
 # derivation.
 {
@@ -7,7 +7,7 @@
   aeye,
 }: let
   # The whole tree: the scripts source lib/, core/ and ../../../core
-  # relatively. Every native registration reads one of these hooks.json files,
+  # relatively. Each native registration reads one of these hooks.json files,
   # so dropping their post-tool rows leaves session_start native.
   tree = pkgs.runCommand "aeye-hookyard-tree" {} ''
     cp -r ${aeye} $out
@@ -16,17 +16,15 @@
     mv $out/adapters/claude-code/plugin/hooks/hooks.json.tmp $out/adapters/claude-code/plugin/hooks/hooks.json
     ${pkgs.jq}/bin/jq 'del(.hooks.PostToolUse)' $out/adapters/codex/plugin/hooks/hooks.json >$out/adapters/codex/plugin/hooks/hooks.json.tmp
     mv $out/adapters/codex/plugin/hooks/hooks.json.tmp $out/adapters/codex/plugin/hooks/hooks.json
-    ${pkgs.jq}/bin/jq 'del(.hooks.postToolUse)' $out/adapters/cursor/hooks.json >$out/adapters/cursor/hooks.json.tmp
-    mv $out/adapters/cursor/hooks.json.tmp $out/adapters/cursor/hooks.json
   '';
 
   # hookyard hands a handler its envelope, with the engine's payload verbatim
   # under `.native`; aeye's scripts read the native payload.
   #
   # fire_and_forget refuses `timeout_ms` and never kills its child, so
-  # `timeout` stands in for the engine timeout the native hooks had (Cursor's:
-  # images 15s, diagrams 60s). Stdout is discarded, so Codex and Cursor lose
-  # diagrams.sh's warnings — hookyard has no post_tool advisory slot there.
+  # `timeout` stands in for the engine timeout the native hooks had (images
+  # 15s, diagrams 60s). Stdout is discarded, so Codex loses diagrams.sh's
+  # warnings — hookyard has no post_tool advisory slot there.
   fireAndForgetShim = kind: duration: script:
     pkgs.writeShellScriptBin "${kind}.sh" ''
       set -euo pipefail
@@ -80,8 +78,6 @@
   imagesShimClaude = fireAndForgetShim "images" 15 "adapters/claude-code/plugin/scripts/images.sh";
   imagesShimCodex = fireAndForgetShim "images" 15 "adapters/codex/plugin/scripts/images.sh";
   diagramsShimCodex = fireAndForgetShim "diagrams" 60 "adapters/codex/plugin/scripts/diagrams.sh";
-  imagesShimCursor = fireAndForgetShim "images" 15 "adapters/cursor/scripts/images.sh";
-  diagramsShimCursor = fireAndForgetShim "diagrams" 60 "adapters/cursor/scripts/diagrams.sh";
 
   manifest = pkgs.writeText "aeye-hookyard.json" (builtins.toJSON {
     handlers = [
@@ -111,18 +107,6 @@
         exec = "${diagramsShimCodex}/bin/diagrams.sh";
         engines = ["codex"];
         match = ["Write"];
-      })
-      (fireAndForgetHandler {
-        id = "aeye-images-cursor";
-        exec = "${imagesShimCursor}/bin/images.sh";
-        engines = ["cursor"];
-        match = ["Read" "Write" "Bash"];
-      })
-      (fireAndForgetHandler {
-        id = "aeye-diagrams-cursor";
-        exec = "${diagramsShimCursor}/bin/diagrams.sh";
-        engines = ["cursor"];
-        match = ["Write" "Bash"];
       })
     ];
   });
