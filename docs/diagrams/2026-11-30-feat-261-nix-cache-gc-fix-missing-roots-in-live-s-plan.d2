@@ -1,0 +1,17 @@
+direction: right
+head: main HEAD {shape: circle}
+pick: "pushed step (cache-gc.yml)\nHEAD, unless its check push run is running" {style.stroke: green}
+fallback: "newest successful\ncheck push run" {style.stroke: green}
+flake: "pushed/ checkout\n--flake-dir (abs path)" {style.stroke: green}
+mark: "mark(): evals concurrently,\nroots.json from flake dir" {style.stroke: green}
+lookup: "memoised lookup"
+r2: R2 cache {shape: cylinder}
+time: "phase timing lines + plan counters" {style.stroke: green}
+plan: "plan_gc: grace, 60% guard,\nabsent-root abort unchanged"
+head -> pick
+pick -> fallback: "run in progress" {style.stroke-dash: 3}
+pick -> flake
+fallback -> flake
+flake -> mark -> lookup -> r2
+mark -> plan
+plan -> time

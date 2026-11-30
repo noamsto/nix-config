@@ -1,0 +1,15 @@
+direction: right
+main: main HEAD (merge) {shape: circle}
+check: "check.yml push run\n~40 min build" 
+r2: R2 cache {shape: cylinder}
+gc: "cache-gc.yml\nnix_cache.py gc"
+eval: "mark(): nix eval roots at HEAD"
+lookup: "lookup(): narinfo 404"
+live: "live set misses roots' closures"
+plan: "plan_gc: >60% delete, abort"
+main -> check: triggers
+check -> r2: uploads roots at end
+main -> gc: "gc evals HEAD 14 min after merge" {style.stroke-dash: 3}
+gc -> eval -> lookup
+lookup -> r2: "404 (push pending)" {style.stroke: red}
+lookup -> live -> plan
