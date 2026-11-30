@@ -345,11 +345,11 @@
         "treefmt-nix": "treefmt-nix"
       },
       "locked": {
-        "lastModified": 1796040663,
-        "narHash": "sha256-9d6k1T3xSKzwDlFqMMbtaEffUg6G1pojrqqa7CbDlGI=",
+        "lastModified": 1796044803,
+        "narHash": "sha256-o/aYudUlADOsWxfJ690gvoZsmwd/7ZBaddy6XCrgwvg=",
         "owner": "noamsto",
         "repo": "dispatcher",
-        "rev": "d8247158572266556f15c62abffbca230b08a6b5",
+        "rev": "d0017cb5eecb96ea269aa22b61246a748c077292",
         "type": "github"
       },
       "original": {
@@ -1405,11 +1405,11 @@
         "nixpkgs-go": "nixpkgs-go"
       },
       "locked": {
-        "lastModified": 1796039074,
-        "narHash": "sha256-+xN2gytQrABHhabJY3a9EpMDnv7fYyoC94vDVqHtQLA=",
+        "lastModified": 1796043798,
+        "narHash": "sha256-A4pSPH7p5+Sz1WDDU6InXJvwcYLTgneH9BkLJJ15aHc=",
         "owner": "noamsto",
         "repo": "houston",
-        "rev": "e5c5e0849913163b8eee0bc402973114e91634fa",
+        "rev": "539960d809316d21715505b0f6a42c2c4920e348",
         "type": "github"
       },
       "original": {
