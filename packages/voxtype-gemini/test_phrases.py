@@ -621,21 +621,25 @@ class RunRecordTest(unittest.TestCase):
         self.assertEqual(rec["outcome"], "empty")
         self.assertIsNone(rec["type_s"])
 
-    def test_failing_report_does_not_strand_later_phrases(self):
-        def report(rec):
-            if rec["seq"] == 0:
+    def test_failing_done_callback_does_not_strand_queued_phrase(self):
+        emitted = []
+
+        def done(seq, emit_start, emit_end):
+            if seq == 0:
                 raise RuntimeError("secret text")
 
-        emitted = []
-        pipeline = PhrasePipeline(lambda samples, prompt: "x", emitted.append, workers=1, report=report)
-        vad = RunTest.ScriptedVad({20: [seg(0.0, 3.0)], 200: [seg(4.0, 3.0)]})
-        stream = FakeStream(bytes(round(10.0 * VAD_RATE) * 2))
+        e = OrderedEmitter(emitted.append, done=done)
+        e.reserve()
+        e.reserve()
+        e.complete(1, "second")
+        self.assertEqual(emitted, [])
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            phrases.run(stream, vad, Merger(), pipeline)
-        self.assertEqual(emitted, ["x", "x"])
-        self.assertIn("report failed: RuntimeError", err.getvalue())
-        self.assertNotIn("secret", err.getvalue())
+            e.complete(0, "first")
+        self.assertEqual(emitted, ["first", "second"])
+        logged = err.getvalue()
+        self.assertIn("report failed: RuntimeError", logged)
+        self.assertNotIn("secret", logged)
 
     def test_failed_transcript_record(self):
         def transcribe(samples, prompt):
