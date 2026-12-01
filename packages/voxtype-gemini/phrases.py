@@ -35,6 +35,7 @@ class Segment:
     start: float  # seconds on the stream clock
     samples: np.ndarray  # float32 mono at VAD_RATE
     cut: float | None = None  # stream time when the VAD released it
+    lead: float = 0.0  # seconds of prepended pre-roll at the head of samples
 
     @property
     def seconds(self):
@@ -98,12 +99,14 @@ class StreamingVad:
             seg = self._detector.front
             samples = np.asarray(seg.samples, dtype=np.float32)
             start = seg.start
+            lead = 0
             if self._pre_roll:
                 begin = max(self._history_start, start - self._pre_roll)
                 head = self._history[begin - self._history_start : start - self._history_start]
                 samples = np.concatenate([head, samples])
+                lead = len(head)
                 start = begin
-            out.append(Segment(start / VAD_RATE, samples, self._consumed / VAD_RATE))
+            out.append(Segment(start / VAD_RATE, samples, self._consumed / VAD_RATE, lead / VAD_RATE))
             self._detector.pop()
         return out
 
@@ -123,9 +126,12 @@ class Merger:
             gap = max(0.0, seg.start - held.end)
             silence = np.zeros(round(min(gap, self.max_gap_s) * VAD_RATE), dtype=np.float32)
             seg = Segment(
-                held.start, np.concatenate([held.samples, silence, seg.samples]), seg.cut
+                held.start,
+                np.concatenate([held.samples, silence, seg.samples]),
+                seg.cut,
+                held.lead,
             )
-        if seg.seconds < self.min_s:
+        if seg.seconds - seg.lead < self.min_s:
             self._held = seg
             return []
         return [seg]

@@ -113,6 +113,20 @@ class MergerTest(unittest.TestCase):
         self.assertAlmostEqual(merged.seconds, 0.5 + 0.5 + 3.0)
         self.assertEqual(m.flush(), [])
 
+    def test_short_test_excludes_pre_roll(self):
+        m = Merger(min_s=1.5)
+        a = Segment(1.0, np.full(round(1.3 * VAD_RATE), 0.1, dtype=np.float32), lead=0.3)
+        self.assertEqual(m.feed(a), [])
+        (merged,) = m.feed(seg(2.5, 1.5))
+        self.assertEqual(merged.start, 1.0)
+        self.assertAlmostEqual(merged.lead, 0.3)
+
+    def test_same_total_without_pre_roll_is_held_as_before(self):
+        m = Merger(min_s=1.5)
+        self.assertEqual(m.feed(seg(1.0, 1.3)), [])
+        (merged,) = m.feed(seg(2.5, 1.5))
+        self.assertEqual(merged.lead, 0.0)
+
     def test_tick_releases_held_after_hold(self):
         m = Merger(hold_s=3.0)
         s = seg(0.0, 0.5)
@@ -625,6 +639,7 @@ class RealVadPhrasesTest(unittest.TestCase):
         cls.a = cls.say("please open a new account for me today", "a.wav")
         cls.b = cls.say("and then close the old savings account", "b.wav")
         cls.yes = cls.say("yes", "yes.wav")
+        cls.short = cls.say("yes please do that", "short.wav")
 
     @classmethod
     def tearDownClass(cls):
@@ -646,11 +661,15 @@ class RealVadPhrasesTest(unittest.TestCase):
             out += vad.accept(signal[i : i + chunk])
         return out + vad.flush()
 
-    def merged_segments(self, signal, chunk=512):
+    def merged_segments(self, signal, chunk=512, vad=None, merger=None):
         recorder = Recorder()
         stream = FakeStream(pcm_bytes(signal))
         n = phrases.run(
-            stream, phrases.StreamingVad(self.model), Merger(), recorder, chunk_samples=chunk
+            stream,
+            vad or phrases.StreamingVad(self.model),
+            merger or Merger(),
+            recorder,
+            chunk_samples=chunk,
         )
         self.assertEqual(n, len(recorder.segments))
         return recorder.segments
@@ -723,6 +742,11 @@ class RealVadPhrasesTest(unittest.TestCase):
         (merged,) = self.merged_segments(sig)
         self.assertAlmostEqual(merged.start, short.start, places=3)
         self.assertAlmostEqual(merged.seconds, short.seconds + 0.5 + long.seconds, delta=0.01)
+
+    def test_pre_roll_does_not_defeat_short_utterance_merge(self):
+        sig = self.signal(1.0, self.short, 1.3, self.b, 1.5)
+        vad = phrases.StreamingVad(self.model, pre_roll_s=0.3)
+        self.assertEqual(len(self.merged_segments(sig, vad=vad, merger=Merger(hold_s=3.0))), 1)
 
     def test_segment_count_independent_of_chunk_size(self):
         sig = self.signal(0.5, self.a, 1.3, self.b, 1.3, self.yes, 0.4, self.a, 1.5)
