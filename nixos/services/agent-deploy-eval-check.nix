@@ -59,8 +59,6 @@
     "--no-update-lock-file"
   ];
 
-  # `or null` keeps a missing module a failed agent-deploy-eval case instead
-  # of an "attribute missing" error.
   svc = sys: name: sys.config.systemd.services.${name} or null;
   # The first two argv elements are the module's lock wrapper and the unit's
   # helper script; everything after them must match exactly.

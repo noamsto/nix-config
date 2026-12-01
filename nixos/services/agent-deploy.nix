@@ -214,7 +214,6 @@ in {
         });
       '';
 
-      # No journal group is added: the host decides who may read the logs.
       systemd.services = {
         nixos-deploy = mkUnit "nixos-deploy" "Switch to this host's configuration from the fixed remote flake" [
           recordDeploy
