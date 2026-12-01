@@ -21,7 +21,7 @@ rule allowing `user` to *start* exactly these two, nothing else:
 | unit | runs |
 | --- | --- |
 | `nixos-deploy.service` | `nixos-rebuild switch --flake <flake>#<host> --refresh --no-update-lock-file` |
-| `nixos-deploy-rollback.service` | `nixos-rebuild switch --rollback` |
+| `nixos-deploy-rollback.service` | undo of the agent's last deploy: switch back to the generation before it |
 
 There is no timer, no `wantedBy`, no argument or environment the caller can
 pass. `stop`, `restart`, `kill`, `reset-failed`, `set-property` and every other
@@ -132,8 +132,18 @@ Only when `nixos-deploy` is idle (step 1 above: `Job` empty and `ActiveState`
 are serialized, so a rollback started during another switch waits for it, but
 the order still matters: a rollback queued behind a deploy undoes it, and a
 deploy queued behind a rollback re-activates the newer generation.
-Each start rolls back one more generation. Its outcome lands in
-`/run/nixos-deploy/nixos-deploy-rollback`, read and polled the same way.
+
+The rollback is not `nixos-rebuild switch --rollback`. Each deploy that moves
+the system profile records the generation before and after it (root-only, under
+`/var/lib/nixos-deploy/`). The rollback undoes only that last effective deploy,
+once, and only while the system profile is still that deploy's generation. It
+fails, leaving the system as it is, when no deploy is recorded, when the record
+was already used, or when the owner has switched since. A failed deploy that
+still moved the profile can be undone the same way.
+
+Its outcome lands in `/run/nixos-deploy/nixos-deploy-rollback`, read and polled
+the same way: a refused undo reads `SERVICE_RESULT=exit-code`, and the reason
+is in the journal for readers with journal access.
 
 ## Logs
 
@@ -176,16 +186,14 @@ consumer's call.
 Accepted, and mostly owner decisions:
 
 - **D3, ordering of agent-issued starts.** Deploy, rollback and `nixos-upgrade`
-  serialize on one root-only lock held for the whole `nixos-rebuild` run, so
+  serialize on one root-only lock held for the whole deploy or undo, so
   switches never overlap. The order in which the agent queues deploy and
   rollback remains the caller's job: start rollback only when `nixos-deploy` is
   idle.
 - **D6, the user chooses when, not what.** The deployed code is the remote
   default branch at that moment. Whoever can push there can already ship code;
-  branch protection upstream is the control that matters. Repeated rollback
-  starts walk back through every retained generation, including ones the owner
-  built locally from an uncommitted checkout: the user picks among old
-  generations and cannot create one.
+  branch protection upstream is the control that matters. The rollback cannot
+  reach older generations: it undoes only the agent's own last deploy, once.
 - **D7, job modes.** systemd gives polkit only `unit` and `verb`, never the job
   mode, so every mode of `start` is allowed on the two units.
   - `isolate` is refused (`AllowIsolate=` is off); `restart-dependencies` finds

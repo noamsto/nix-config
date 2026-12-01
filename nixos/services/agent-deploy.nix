@@ -70,7 +70,7 @@
   # Deploy, rollback and nixos-upgrade must not switch concurrently: the boot
   # default and the active generation would diverge. The lock is created
   # root-only (umask 077) so no other uid can open and hold it; fd 9 stays open
-  # across the exec, so the lock is held for the whole nixos-rebuild run.
+  # across the exec, so the lock is held for the whole deploy or undo.
   lockWrapper = pkgs.writeShellScript "nixos-deploy-locked" ''
     set -eu
     umask_was=$(umask)
@@ -81,7 +81,58 @@
     exec "$@"
   '';
 
-  mkUnit = name: description: args: {
+  profiles = "/nix/var/nix/profiles";
+  undoRecord = "/var/lib/nixos-deploy/undo";
+
+  # Runs the deploy and, when it moved the system profile, records the link
+  # before and after so the rollback can undo exactly this deploy. A failed
+  # activation after the profile moved is recorded too.
+  recordDeploy = pkgs.writeShellScript "nixos-deploy-record-undo" ''
+    set -eu
+    pre=$(${pkgs.coreutils}/bin/readlink ${profiles}/system || true)
+    status=0
+    "$@" || status=$?
+    post=$(${pkgs.coreutils}/bin/readlink ${profiles}/system || true)
+    if [ -n "$pre" ] && [ -n "$post" ] && [ "$pre" != "$post" ]; then
+      tmp=$(${pkgs.coreutils}/bin/mktemp ${undoRecord}.XXXXXX)
+      printf 'PRE=%s\nPOST=%s\n' "$pre" "$post" > "$tmp"
+      ${pkgs.coreutils}/bin/mv -f "$tmp" ${undoRecord}
+    fi
+    exit "$status"
+  '';
+
+  # Repeated `--rollback` would walk back to any retained generation; the undo
+  # is bound to the agent's own last deploy, once, while it is still current.
+  undo = pkgs.writeShellScript "nixos-deploy-undo" ''
+    set -eu
+    if [ ! -e ${undoRecord} ]; then
+      echo "nothing to undo: no recorded agent deploy" >&2
+      exit 1
+    fi
+    pre=$(${pkgs.gnused}/bin/sed -n 's/^PRE=//p' ${undoRecord})
+    post=$(${pkgs.gnused}/bin/sed -n 's/^POST=//p' ${undoRecord})
+    link='^system-[0-9]+-link$'
+    if ! [[ $pre =~ $link && $post =~ $link ]]; then
+      echo "malformed record ${undoRecord}" >&2
+      exit 1
+    fi
+    cur=$(${pkgs.coreutils}/bin/readlink ${profiles}/system || true)
+    if [ "$cur" != "$post" ]; then
+      echo "refusing: the system profile is $cur, not the agent's deploy $post" >&2
+      exit 1
+    fi
+    if [ ! -e "${profiles}/$pre" ]; then
+      echo "generation $pre is gone" >&2
+      exit 1
+    fi
+    # Consumed before switching, so a failed activation cannot be undone again.
+    ${pkgs.coreutils}/bin/rm -f ${undoRecord}
+    gen=''${pre#system-}
+    ${config.nix.package}/bin/nix-env -p ${profiles}/system --switch-generation "''${gen%-link}"
+    exec ${profiles}/system/bin/switch-to-configuration switch
+  '';
+
+  mkUnit = name: description: argv: {
     inherit description;
     # The switch replaces this unit's own definition; activation must neither
     # restart nor stop the run that is performing it.
@@ -94,8 +145,10 @@
     path = [pkgs.coreutils pkgs.gitMinimal config.programs.ssh.package config.nix.package];
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = utils.escapeSystemdExecArgs ([lockWrapper nixos-rebuild "switch"] ++ args);
+      ExecStart = utils.escapeSystemdExecArgs ([lockWrapper] ++ argv);
       ExecStopPost = "${recorder} ${name}";
+      StateDirectory = "nixos-deploy";
+      StateDirectoryMode = "0700";
     };
   };
 in {
@@ -147,12 +200,15 @@ in {
       # No journal group is added: the host decides who may read the logs.
       systemd.services = {
         nixos-deploy = mkUnit "nixos-deploy" "Switch to this host's configuration from the fixed remote flake" [
+          recordDeploy
+          nixos-rebuild
+          "switch"
           "--flake"
           "${flake}#${cfg.host}"
           "--refresh"
           "--no-update-lock-file"
         ];
-        nixos-deploy-rollback = mkUnit "nixos-deploy-rollback" "Switch back to the previous system generation" ["--rollback"];
+        nixos-deploy-rollback = mkUnit "nixos-deploy-rollback" "Undo the agent's last deploy (switch back to the generation before it)" [undo];
       };
     })
   ];

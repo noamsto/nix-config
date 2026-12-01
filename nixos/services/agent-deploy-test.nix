@@ -1,8 +1,25 @@
 # Drives the polkit-gated nixos-deploy units as the configured user, another
 # user and root, against stub ExecStarts: only `start` of the two units may be
-# allowed, and the documented polling protocol must report the new run.
+# allowed, and the documented polling protocol must report the new run. The
+# `undo` node keeps the real units with a fake nixos-rebuild, so the rollback
+# can only undo the agent's own last deploy.
 {pkgs}: let
   inherit (pkgs) lib;
+
+  feature = {
+    imports = [../../options.nix ./agent-deploy.nix];
+
+    networking.hostName = "vmhost";
+
+    users.users.agent.isNormalUser = true;
+    users.users.mallory.isNormalUser = true;
+
+    nix-config.deploy.agentTrigger = {
+      enable = true;
+      flake = "github:example/nix-config";
+      user = "agent";
+    };
+  };
 
   # The real ExecStart would run nixos-rebuild; the stubs record who ran them
   # and can be held in flight or made to fail by touching a marker file.
@@ -19,18 +36,7 @@ in
     # No core module and no polkit.enable here: the module must enable polkit
     # itself, or every unprivileged manage-units call is refused.
     nodes.machine = {...}: {
-      imports = [../../options.nix ./agent-deploy.nix];
-
-      networking.hostName = "vmhost";
-
-      users.users.agent.isNormalUser = true;
-      users.users.mallory.isNormalUser = true;
-
-      nix-config.deploy.agentTrigger = {
-        enable = true;
-        flake = "github:example/nix-config";
-        user = "agent";
-      };
+      imports = [feature];
 
       systemd.services = {
         nixos-deploy.serviceConfig.ExecStart = stub "nixos-deploy";
@@ -45,6 +51,27 @@ in
           serviceConfig.ExecStart = "${pkgs.coreutils}/bin/sleep infinity";
         };
       };
+    };
+
+    # Nix links a new generation only when its path differs from the newest
+    # one, so each fake deploy points the profile at a fresh store path.
+    nodes.undo = {config, ...}: {
+      imports = [feature];
+
+      system.build.nixos-rebuild = lib.mkForce (pkgs.writeShellScriptBin "nixos-rebuild" ''
+        set -eu
+        echo "$*" >> /run/fake-rebuild-runs
+        out=$(${pkgs.coreutils}/bin/mktemp -d)
+        ${pkgs.coreutils}/bin/date +%s%N > "$out/deploy"
+        ${config.nix.package}/bin/nix-env -p /nix/var/nix/profiles/system --set "$(${config.nix.package}/bin/nix-store --add "$out/deploy")"
+      '');
+
+      # The test framework drops switch-to-configuration by default; the undo
+      # activates the restored generation with it, as on a real host.
+      system.switch.enable = true;
+      # grub-install refuses the VM's unpartitioned ext2 disk ("will not
+      # proceed with blocklists"); without a boot loader the switch only warns.
+      boot.loader.grub.enable = false;
     };
 
     testScript = ''
@@ -67,6 +94,9 @@ in
           "systemctl clean {unit}",
           "systemctl set-property --runtime {unit} CPUWeight=100",
       ]
+
+
+      start_all()
 
 
       def run(user, cmd):
@@ -236,5 +266,74 @@ in
           rec = sequence(DEPLOY)
           assert (rec.get("SERVICE_RESULT"), rec.get("EXIT_STATUS")) == ("success", "0"), rec
           assert stub_runs()[before:] == ["0 nixos-deploy"] * 2, stub_runs()
+
+      PROFILE = "/nix/var/nix/profiles/system"
+      UNDO = "/var/lib/nixos-deploy/undo"
+
+
+      def profile():
+          return undo.succeed(f"readlink {PROFILE}").strip()
+
+
+      def undo_status(unit):
+          name = unit.removesuffix(".service")
+          out = undo.succeed(f"runuser -u agent -- cat /run/nixos-deploy/{name}")
+          return dict(line.split("=", 1) for line in out.splitlines())
+
+
+      def undo_log(unit):
+          """The journal of the unit's last run, by its recorded invocation."""
+          inv = undo_status(unit)["INVOCATION_ID"]
+          return undo.succeed(f"journalctl -o cat _SYSTEMD_INVOCATION_ID={inv}")
+
+
+      undo.wait_for_unit("multi-user.target")
+      undo.succeed("touch /run/fake-rebuild-runs")
+      # The test VM boots its toplevel directly and has no system profile; the
+      # undo needs one, so the running system becomes its first generation.
+      undo.succeed(f"test -e {PROFILE} || nix-env -p {PROFILE} --set $(readlink -f /run/current-system)")
+
+      with subtest("undo: rollback without a record fails"):
+          start = profile()
+          undo.fail(f"runuser -u agent -- systemctl start {ROLLBACK}")
+          assert profile() == start, (start, profile())
+          assert undo_status(ROLLBACK)["SERVICE_RESULT"] == "exit-code"
+          assert "nothing to undo" in undo_log(ROLLBACK)
+
+      with subtest("undo: deploy records its own generations"):
+          pre = profile()
+          undo.succeed(f"runuser -u agent -- systemctl start {DEPLOY}")
+          post = profile()
+          assert post != pre, post
+          runs = undo.succeed("cat /run/fake-rebuild-runs").splitlines()
+          assert runs == ["switch --flake github:example/nix-config#vmhost --refresh --no-update-lock-file"], runs
+          assert undo.succeed(f"cat {UNDO}") == f"PRE={pre}\nPOST={post}\n"
+          undo.fail(f"runuser -u agent -- cat {UNDO}")
+          assert undo_status(DEPLOY)["SERVICE_RESULT"] == "success"
+
+      with subtest("undo: rollback returns to the generation before the deploy"):
+          undo.succeed(f"runuser -u agent -- systemctl start {ROLLBACK}")
+          assert profile() == pre, (pre, profile())
+          undo.fail(f"test -e {UNDO}")
+          assert undo_status(ROLLBACK)["SERVICE_RESULT"] == "success"
+
+      with subtest("undo: a second rollback cannot walk further back"):
+          undo.fail(f"runuser -u agent -- systemctl start {ROLLBACK}")
+          assert profile() == pre, (pre, profile())
+          assert undo_status(ROLLBACK)["SERVICE_RESULT"] == "exit-code"
+          assert "nothing to undo" in undo_log(ROLLBACK)
+
+      with subtest("undo: rollback refuses once the owner switched past the deploy"):
+          undo.succeed(f"runuser -u agent -- systemctl start {DEPLOY}")
+          kept = undo.succeed(f"cat {UNDO}")
+          # The owner switches on: the newest generation is the fake deploy's
+          # path, so the running system links a new one.
+          undo.succeed(f"nix-env -p {PROFILE} --set $(readlink -f /run/current-system)")
+          owner = profile()
+          undo.fail(f"runuser -u agent -- systemctl start {ROLLBACK}")
+          assert profile() == owner, (owner, profile())
+          assert undo.succeed(f"cat {UNDO}") == kept
+          assert undo_status(ROLLBACK)["SERVICE_RESULT"] == "exit-code"
+          assert "refusing: the system profile is" in undo_log(ROLLBACK)
     '';
   }

@@ -58,26 +58,23 @@
     "--refresh"
     "--no-update-lock-file"
   ];
-  expectedRollback = base.utils.escapeSystemdExecArgs [
-    "${base.nixos-rebuild}/bin/nixos-rebuild"
-    "switch"
-    "--rollback"
-  ];
 
   # `or null` keeps a missing module a failed agent-deploy-eval case instead
   # of an "attribute missing" error.
   svc = sys: name: sys.config.systemd.services.${name} or null;
-  # The first argv element is the module's lock wrapper; every argument after
-  # it must match exactly.
-  lockedExec = execStart: builtins.match ''"${builtins.storeDir}/[a-z0-9]{32}-nixos-deploy-locked" (.*)'' execStart;
-  unitOk = name: execStart: let
+  # The first two argv elements are the module's lock wrapper and the unit's
+  # helper script; everything after them must match exactly.
+  lockedExec = helper: execStart: builtins.match ''"${builtins.storeDir}/[a-z0-9]{32}-nixos-deploy-locked" "${builtins.storeDir}/[a-z0-9]{32}-nixos-deploy-${helper}"(.*)'' execStart;
+  unitOk = name: helper: rest: let
     s = svc baseline name;
-    locked = lockedExec (s.serviceConfig.ExecStart or "");
+    locked = lockedExec helper (s.serviceConfig.ExecStart or "");
   in
     s
     != null
     && locked != null
-    && lib.head locked == execStart
+    && lib.head locked == rest
+    && (s.serviceConfig.StateDirectory or null) == "nixos-deploy"
+    && (s.serviceConfig.StateDirectoryMode or null) == "0700"
     && (s.serviceConfig.Type or null) == "oneshot"
     && (s.serviceConfig.User or "root") == "root"
     && !(s.serviceConfig ? EnvironmentFile)
@@ -162,8 +159,8 @@
       "rejects wheel member via users.groups.wheel.members" = rejectsTrusted (failed (mk {} [{users.groups.wheel.members = ["agent"];}]));
       "rejects trusted-users wildcard" = rejectsTrusted (failed (mk {} [{nix.settings.trusted-users = ["*"];}]));
 
-      "deploy unit is exactly the fixed command" = unitOk "nixos-deploy" expectedDeploy;
-      "rollback unit is exactly the fixed command" = unitOk "nixos-deploy-rollback" expectedRollback;
+      "deploy unit is exactly the fixed command" = unitOk "nixos-deploy" "record-undo" " ${expectedDeploy}";
+      "rollback unit is exactly the guarded undo" = unitOk "nixos-deploy-rollback" "undo" "";
       "deploy unit records its outcome" = recordsOutcome "nixos-deploy";
       "rollback unit records its outcome" = recordsOutcome "nixos-deploy-rollback";
       "only the two deploy services exist" = deployNamed (lib.attrNames systemdUnits.services) == ["nixos-deploy" "nixos-deploy-rollback"];
