@@ -75,7 +75,8 @@ EOF
 
   # Update environment for new processes (Hyprland + systemd user)
   hyprctl eval "hl.env(\"GTK_THEME\", \"$gtk_theme_variant\")" >/dev/null 2>&1 || true
-  # Also updates the D-Bus activation env, so a D-Bus-started Thunar gets it.
+  # Updates the systemd and D-Bus activation env (Thunar's D-Bus service starts
+  # thunar.service, which reads the systemd env).
   dbus-update-activation-environment --systemd GTK_THEME="$gtk_theme_variant" 2>/dev/null || true
 
   # Update GTK3/4 settings.ini for apps that read it directly (e.g. Thunar)
@@ -615,8 +616,11 @@ restart_service() {
 # Quit the Thunar daemon so the next launch reads the new GTK_THEME. GTK3 gives
 # that variable precedence over dconf and settings.ini, and a running daemon
 # keeps the value it started with. Only on a real theme change: restore/sync
-# must not close the user's open windows.
+# must not close the user's open windows. Quitting also closes open windows and
+# aborts in-flight copies/moves. Skipped when the gtk update failed: the env
+# would still be stale and the relaunched daemon would keep the old theme.
 restart_thunar() {
+  [[ " ${FAILED_UPDATES[*]:-} " == *" gtk "* ]] && return 0
   thunar -q 2>/dev/null || true
 }
 
