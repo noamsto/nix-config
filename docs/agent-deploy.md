@@ -20,7 +20,7 @@ rule allowing `user` to *start* exactly these two, nothing else:
 
 | unit | runs |
 | --- | --- |
-| `nixos-deploy.service` | `nixos-rebuild switch --flake <flake>#<host> --refresh` |
+| `nixos-deploy.service` | `nixos-rebuild switch --flake <flake>#<host> --refresh --no-update-lock-file` |
 | `nixos-deploy-rollback.service` | `nixos-rebuild switch --rollback` |
 
 There is no timer, no `wantedBy`, no argument or environment the caller can
@@ -28,6 +28,11 @@ pass. `stop`, `restart`, `kill`, `reset-failed`, `set-property` and every other
 verb on these units, and `start` of any other unit, stay denied. The flake ref
 is validated at eval time (`github:`, `git+https://`, `git+ssh://` only; no
 query, no `#`, no credentials in the URL).
+
+`--no-update-lock-file` makes a deploy fail when the remote `flake.lock` is
+stale or lacks an input, instead of resolving an unreviewed input tip. Deploy,
+rollback and `nixos-upgrade` serialize on a root-only lock: a start while
+another switch runs waits for it, and the run shows `activating` meanwhile.
 
 ## Deploy (primary path: blocking)
 
@@ -62,13 +67,15 @@ Use this when the caller cannot hold a call open. A queued start job may still
 be waiting for `network-online.target`, so `ActiveState` is `inactive` and the
 status file still holds the previous run: never read it right after the start.
 
-1. Wait until `Job` is empty and `ActiveState` is `inactive` or `failed`. A run
-   already in flight is waited out, never joined.
+1. Wait, with a timeout, until the unit is idle: `systemctl show -P Job <unit>`
+   is empty and `ActiveState` is `inactive` or `failed`. A run already in
+   flight is waited out, never joined.
 2. Record `INVOCATION_ID` from `/run/nixos-deploy/nixos-deploy` (no file: none
    yet).
-3. `systemctl start --no-block nixos-deploy`.
-4. Poll until `Job` is empty, `ActiveState` is `inactive` or `failed`, and the
-   file's `INVOCATION_ID` differs from the recorded one. Poll with a timeout.
+3. `systemctl start --no-block nixos-deploy`. A non-zero exit means the start
+   was refused (polkit, for instance): no job was queued.
+4. Poll, with the same timeout, until the unit is idle and the file's
+   `INVOCATION_ID` differs from the recorded one.
 5. Only then read the file: `SERVICE_RESULT=success` and `EXIT_STATUS=0` mean
    it deployed.
 
@@ -77,6 +84,10 @@ unchanged, the queued job was cancelled before it ran (job-mode `flush`, a
 conflicting job, shutdown): that is not a run and not a success. Start again or
 report it.
 
+The example exits 2 for a cancelled job, 3 on timeout (busy before the start or
+still running after it), 4 when the start is refused, and otherwise with the
+outcome of the run.
+
 ```sh
 unit=nixos-deploy
 status=/run/nixos-deploy/$unit
@@ -84,11 +95,17 @@ prop() { systemctl show -P "$1" "$unit"; }
 field() { sed -n "s/^$1=//p" "$status" 2>/dev/null; }
 idle() { [ -z "$(prop Job)" ] && case "$(prop ActiveState)" in inactive | failed) true ;; *) false ;; esac; }
 
-until idle; do sleep 2; done
-before=$(field INVOCATION_ID)
-systemctl start --no-block "$unit"
-
 deadline=$(($(date +%s) + 1800))
+until idle; do
+  if [ "$(date +%s)" -gt "$deadline" ]; then
+    echo "$unit busy" >&2
+    exit 3
+  fi
+  sleep 2
+done
+before=$(field INVOCATION_ID)
+systemctl start --no-block "$unit" || { echo "start of $unit refused" >&2; exit 4; }
+
 while ! { idle && [ "$(field INVOCATION_ID)" != "$before" ]; }; do
   if idle && [ "$(field INVOCATION_ID)" = "$before" ]; then
     echo "deploy job cancelled before it ran" >&2
@@ -110,9 +127,11 @@ done
 systemctl start nixos-deploy-rollback
 ```
 
-Only when `nixos-deploy` is inactive (`systemctl is-active nixos-deploy` prints
-`inactive` or `failed`) and not while `nixos-upgrade` is active: a deploy that
-finishes after a rollback re-activates the newer generation and undoes it.
+Only when `nixos-deploy` is idle (step 1 above: `Job` empty and `ActiveState`
+`inactive` or `failed`; a queued deploy job still shows `inactive`). Switches
+are serialized, so a rollback started during another switch waits for it, but
+the order still matters: a rollback queued behind a deploy undoes it, and a
+deploy queued behind a rollback re-activates the newer generation.
 Each start rolls back one more generation. Its outcome lands in
 `/run/nixos-deploy/nixos-deploy-rollback`, read and polled the same way.
 
@@ -132,8 +151,10 @@ flake and its inputs itself:
   token.
 - `git+ssh://` refs: root needs an SSH key, and the git host's key must already
   be in known_hosts (a first-contact host-key prompt fails non-interactively).
-- Never put a token in the flake ref: it would land in a world-readable store
-  path. The eval check rejects `user:token@`.
+- Never embed credentials in the flake URL: they would land in the
+  world-readable unit file and store. Give root an access token or SSH key
+  instead. The eval check rejects any `user@` on `git+https://` and
+  `user:token@` on `git+ssh://`.
 
 ## The trusted-user rule
 
@@ -154,12 +175,11 @@ consumer's call.
 
 Accepted, and mostly owner decisions:
 
-- **D3, no `Conflicts=` between the units.** Serialisation is per unit only.
-  `switch-to-configuration`'s lock covers activation, but `nixos-rebuild` sets
-  the system profile before it, and `nixos-upgrade` (Sunday 03:00) switches
-  under a different lock. An overlap can leave the boot-default and the active
-  generation different. Do not start a deploy or rollback while `nixos-upgrade`
-  is active.
+- **D3, ordering of agent-issued starts.** Deploy, rollback and `nixos-upgrade`
+  serialize on one root-only lock held for the whole `nixos-rebuild` run, so
+  switches never overlap. The order in which the agent queues deploy and
+  rollback remains the caller's job: start rollback only when `nixos-deploy` is
+  idle.
 - **D6, the user chooses when, not what.** The deployed code is the remote
   default branch at that moment. Whoever can push there can already ship code;
   branch protection upstream is the control that matters. Repeated rollback
@@ -171,17 +191,16 @@ Accepted, and mostly owner decisions:
   - `isolate` is refused (`AllowIsolate=` is off); `restart-dependencies` finds
     nothing depending on the units (their only dependency is
     `network-online.target`); the other modes affect only these two units' jobs.
-  - `flush` cancels every queued job on the system, a pending shutdown
-    included, and cannot be blocked through polkit.
+  - `flush` cancels every installed job on the system, running or waiting,
+    including an in-progress shutdown or boot transaction. It is a residual of
+    the polkit trigger (polkit sees only unit and verb) and cannot be blocked
+    there.
   - `replace-irreversibly` makes the deploy's start job immune to later
     conflicting jobs (a queued shutdown waits for the run), and `StartUnitReplace`
     can cancel another unit's queued job when it starts one of the two units.
 - **D8, `trusted-users` set outside `nix.settings` is invisible.** The eval check
   reads only `nix.settings.trusted-users`. A `trusted-users` line in
   `nix.extraOptions` or an included file defeats the rule unnoticed; keep it out.
-- **D9, no `--no-update-lock-file`.** The command line is fixed, so a stale or
-  incomplete remote `flake.lock` resolves its inputs in memory at deploy time.
-  Owner decision.
 - The real `nixos-rebuild --flake` honours the flake's `nixConfig` only with
   `accept-flake-config`; the module leaves it at the default (false), so the
   flake cannot add trusted substituters or post-build hooks.

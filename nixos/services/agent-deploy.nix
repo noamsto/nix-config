@@ -22,13 +22,21 @@
     && (builtins.match githubRef flake != null || builtins.match gitRef flake != null)
     && !lib.hasInfix ".." flake;
 
-  # At most one `@`, with no `:` before it: a password would land in the
-  # world-readable unit file and store.
+  # Credentials would land in the world-readable unit file and store. On https
+  # any userinfo can be a token (`<token>@host`); on ssh only a `:` password can.
   gitMatch =
     if flake == null
     then null
     else builtins.match "git\\+(https|ssh)://([^/]*)/.*" flake;
-  flakeCredentialFree = gitMatch == null || builtins.match "([A-Za-z0-9._~+-]+@)?[A-Za-z0-9._~:+-]+" (lib.elemAt gitMatch 1) != null;
+  authority = lib.elemAt gitMatch 1;
+  flakeCredentialFree =
+    gitMatch
+    == null
+    || (
+      if lib.head gitMatch == "https"
+      then !lib.hasInfix "@" authority
+      else builtins.match "([A-Za-z0-9._~+-]+@)?[A-Za-z0-9._~:+-]+" authority != null
+    );
 
   userDefined =
     user
@@ -59,6 +67,20 @@
     ${pkgs.coreutils}/bin/mv -f "$tmp" "$dir/$1"
   '';
 
+  # Deploy, rollback and nixos-upgrade must not switch concurrently: the boot
+  # default and the active generation would diverge. The lock is created
+  # root-only (umask 077) so no other uid can open and hold it; fd 9 stays open
+  # across the exec, so the lock is held for the whole nixos-rebuild run.
+  lockWrapper = pkgs.writeShellScript "nixos-deploy-locked" ''
+    set -eu
+    umask_was=$(umask)
+    umask 077
+    exec 9>>/run/switch-as-owner.lock
+    umask "$umask_was"
+    ${pkgs.util-linux}/bin/flock -n 9 || { echo "nixos-deploy: waiting for another switch to finish" >&2; ${pkgs.util-linux}/bin/flock 9; }
+    exec "$@"
+  '';
+
   mkUnit = name: description: args: {
     inherit description;
     # The switch replaces this unit's own definition; activation must neither
@@ -72,7 +94,7 @@
     path = [pkgs.coreutils pkgs.gitMinimal config.programs.ssh.package config.nix.package];
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = utils.escapeSystemdExecArgs ([nixos-rebuild "switch"] ++ args);
+      ExecStart = utils.escapeSystemdExecArgs ([lockWrapper nixos-rebuild "switch"] ++ args);
       ExecStopPost = "${recorder} ${name}";
     };
   };
@@ -86,7 +108,7 @@ in {
         }
         {
           assertion = !cfg.enable || flakeCredentialFree;
-          message = "${opt}: ${opt}.flake must not carry a password in its authority (`user:token@`): it would be readable in the unit file and the Nix store. Give root an access token or SSH key instead.";
+          message = "${opt}: ${opt}.flake must not carry credentials in its authority (any `user@` on https, `user:token@` on ssh): they would be readable in the unit file and the Nix store. Give root an access token or SSH key instead.";
         }
         {
           assertion = !cfg.enable || builtins.match "[A-Za-z0-9][A-Za-z0-9._-]*" cfg.host != null;
@@ -104,12 +126,12 @@ in {
     }
     (lib.mkIf cfg.enable {
       # nixpkgs leaves polkit off, and without polkitd systemd refuses every
-      # unprivileged manage-units call. polkit is told only the unit and the
-      # verb, never the job mode, so the units must stay free of dependents.
+      # unprivileged manage-units call.
       security.polkit.enable = true;
 
-      # Only `start` is granted: polkit sees the unit and the verb, never the
-      # job mode, so a start cannot be told apart from one with `--job-mode`.
+      # Only `start` is granted, but polkit never sees the job mode: `start
+      # --job-mode=flush` cancels every installed job, running or waiting.
+      # Dependent-free units bound `isolate`/`restart-dependencies`, not `flush`.
       security.polkit.extraConfig = ''
         polkit.addRule(function(action, subject) {
           if (action.id == "org.freedesktop.systemd1.manage-units" &&
@@ -128,6 +150,7 @@ in {
           "--flake"
           "${flake}#${cfg.host}"
           "--refresh"
+          "--no-update-lock-file"
         ];
         nixos-deploy-rollback = mkUnit "nixos-deploy-rollback" "Switch back to the previous system generation" ["--rollback"];
       };

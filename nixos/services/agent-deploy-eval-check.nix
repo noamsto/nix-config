@@ -56,6 +56,7 @@
     "--flake"
     "github:example/nix-config#${base.hostName}"
     "--refresh"
+    "--no-update-lock-file"
   ];
   expectedRollback = base.utils.escapeSystemdExecArgs [
     "${base.nixos-rebuild}/bin/nixos-rebuild"
@@ -66,12 +67,17 @@
   # `or null` keeps a missing module a failed agent-deploy-eval case instead
   # of an "attribute missing" error.
   svc = sys: name: sys.config.systemd.services.${name} or null;
+  # The first argv element is the module's lock wrapper; every argument after
+  # it must match exactly.
+  lockedExec = execStart: builtins.match ''"${builtins.storeDir}/[a-z0-9]{32}-nixos-deploy-locked" (.*)'' execStart;
   unitOk = name: execStart: let
     s = svc baseline name;
+    locked = lockedExec (s.serviceConfig.ExecStart or "");
   in
     s
     != null
-    && (s.serviceConfig.ExecStart or null) == execStart
+    && locked != null
+    && lib.head locked == execStart
     && (s.serviceConfig.Type or null) == "oneshot"
     && (s.serviceConfig.User or "root") == "root"
     && !(s.serviceConfig ? EnvironmentFile)
@@ -124,6 +130,7 @@
     "github:o"
     # Split so secret scanners don't take the fixture for a real credential.
     ("git+https://u" + ":tok@h/r")
+    "git+https://tok@h/r"
   ];
   goodFlakes = [
     "github:example/nix-config"
