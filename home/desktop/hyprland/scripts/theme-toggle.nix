@@ -14,10 +14,12 @@
     runtimeInputs =
       paletteEnv.coreRuntimeInputs
       ++ (with pkgs; [
+        dbus
         dconf
         libnotify
         hyprland
         procps
+        thunar
         networkmanagerapplet
         libsForQt5.qtstyleplugin-kvantum
         quickshell

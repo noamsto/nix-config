@@ -75,7 +75,8 @@ EOF
 
   # Update environment for new processes (Hyprland + systemd user)
   hyprctl eval "hl.env(\"GTK_THEME\", \"$gtk_theme_variant\")" >/dev/null 2>&1 || true
-  systemctl --user set-environment GTK_THEME="$gtk_theme_variant" 2>/dev/null || true
+  # Also updates the D-Bus activation env, so a D-Bus-started Thunar gets it.
+  dbus-update-activation-environment --systemd GTK_THEME="$gtk_theme_variant" 2>/dev/null || true
 
   # Update GTK3/4 settings.ini for apps that read it directly (e.g. Thunar)
   # These may be Nix store symlinks, so replace them with writable copies
@@ -611,6 +612,14 @@ restart_service() {
   log_debug "Service $service not running or not found"
 }
 
+# Quit the Thunar daemon so the next launch reads the new GTK_THEME. GTK3 gives
+# that variable precedence over dconf and settings.ini, and a running daemon
+# keeps the value it started with. Only on a real theme change: restore/sync
+# must not close the user's open windows.
+restart_thunar() {
+  thunar -q 2>/dev/null || true
+}
+
 # Signal apps to reload their themes
 signal_apps() {
   log_debug "Signaling apps to reload"
@@ -709,6 +718,7 @@ toggle_theme() {
   fi
   # Use apply_theme_from_noctalia to avoid updating Noctalia (prevents cycle)
   apply_theme_from_noctalia "$new_theme"
+  restart_thunar
   write_state "$new_theme" "$(failed_to_json)"
   local fallback_icon
   if [[ $new_theme == "light" ]]; then
@@ -734,6 +744,7 @@ apply_theme_command() {
 
   # Apply to all apps except Noctalia (it already changed)
   apply_theme_from_noctalia "$theme"
+  restart_thunar
 
   # Save state with any failures
   write_state "$theme" "$(failed_to_json)"
