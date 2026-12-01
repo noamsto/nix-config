@@ -617,8 +617,8 @@ restart_service() {
 # that variable precedence over dconf and settings.ini, and a running daemon
 # keeps the value it started with. Only on a real theme change: restore/sync
 # must not close the user's open windows. Quitting also closes open windows and
-# aborts in-flight copies/moves. Skipped when the gtk update failed: the env
-# would still be stale and the relaunched daemon would keep the old theme.
+# aborts in-flight copies/moves. Skipped when the dconf/gtk update failed, which
+# returns before the env update, so the relaunched daemon would stay stale.
 restart_thunar() {
   [[ " ${FAILED_UPDATES[*]:-} " == *" gtk "* ]] && return 0
   thunar -q 2>/dev/null || true
