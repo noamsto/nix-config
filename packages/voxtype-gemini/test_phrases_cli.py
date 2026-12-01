@@ -544,5 +544,47 @@ class TrimmingAdapterEndToEndTest(unittest.TestCase):
         self.assertEqual(call_gemini.call_count, 2)
 
 
+    def test_completed_empty_upstream_reply_is_not_sent_to_local_fallback(self):
+        """A 'heard nothing' upstream reply is an empty phrase, not an adapter failure."""
+        from test_adapter import FakeGemini
+
+        fake = FakeGemini(raw=b'{"status": "completed", "usage": {"total_input_tokens": 12}}')
+        self.addCleanup(fake.close)
+        config = adapter.Config(api_key="k", port=0, base_url=fake.url, trim=None)
+        server = adapter.make_server(config)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        class WrongLocal:
+            def __init__(self, model_dir):
+                pass
+
+            def __call__(self, samples, prompt=None):
+                return "WRONG"
+
+        err = io.StringIO()
+        with (
+            mock.patch.object(phrases, "LocalRecognizer", WrongLocal),
+            mock.patch.object(phrases, "notify") as notify,
+            contextlib.redirect_stderr(err),
+        ):
+            phrases.main(
+                [
+                    "--url", f"http://127.0.0.1:{server.server_address[1]}",
+                    "--input-file", self.clip_path,
+                    "--local-model-dir", "dummy",
+                    "--wtype", self.wtype,
+                    "--no-context",
+                ],
+                environ={"VOXTYPE_GEMINI_VAD_MODEL": self.model},
+            )  # fmt: skip
+
+        self.assertEqual(self.typed(), [])
+        notify.assert_not_called()
+        self.assertRegex(err.getvalue(), r"phrase \d+\.\d\ds empty")
+        self.assertNotIn("fallback", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

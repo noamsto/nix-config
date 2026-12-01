@@ -90,7 +90,8 @@ def build_interaction(base_url, model, input_parts, generation_config=None):
 
 
 def extract_text(response):
-    """Return the transcript, or None when the response has no model_output step."""
+    """Return the transcript. A completed response with no model_output step
+    (the model heard nothing) is "", any other response without one is None."""
     if not isinstance(response, dict):
         return None
     texts = []
@@ -102,7 +103,9 @@ def extract_text(response):
         for content in step.get("content", []):
             if content.get("type") == "text":
                 texts.append(content.get("text", ""))
-    return "".join(texts).strip() if found else None
+    if found:
+        return "".join(texts).strip()
+    return "" if response.get("status") == "completed" else None
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -240,6 +243,8 @@ def make_handler(config):
                     line += " (no speech)"
             if result.upstream_s is not None:
                 line += f" upstream={result.upstream_s:.2f}s bytes={result.bytes_sent}"
+                if result.text == "":
+                    line += " (empty reply)"
             sys.stderr.write(f"voxtype-gemini: {line}\n")
 
         def reply(self, status, payload, headers=()):

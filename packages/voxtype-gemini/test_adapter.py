@@ -285,6 +285,32 @@ class AdapterTest(unittest.TestCase):
             self.assertEqual(status, 502)
             self.assertEqual(json.loads(body), {"error": "upstream returned no transcript"})
 
+    def test_completed_response_without_model_output_is_empty_200(self):
+        raw = json.dumps({"status": "completed", "usage": {"total_input_tokens": 12}}).encode()
+        fake = FakeGemini(raw=raw)
+        url = self.start(fake)
+        status, body = self.post(url, self.audio_fields())
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"text": ""})
+        self.assertRegex(
+            self.stderr.getvalue(),
+            r"audio .*upstream=\d+\.\d\ds bytes=\d+ \(empty reply\)\n",
+        )
+
+    def test_failed_response_without_model_output_is_502(self):
+        fake = FakeGemini(raw=b'{"status": "failed"}')
+        url = self.start(fake)
+        status, body = self.post(url, self.audio_fields())
+        self.assertEqual(status, 502)
+        self.assertEqual(json.loads(body), {"error": "upstream returned no transcript"})
+
+    def test_completed_empty_for_voxtype_shaped_request_is_empty_200(self):
+        fake = FakeGemini(raw=b'{"status": "completed", "usage": {}}')
+        url = self.start(fake)
+        status, body = self.post(url, [("file", "clip.wav", "audio/wav", AUDIO)])
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"text": ""})
+
     def test_binds_loopback_only(self):
         self.start(FakeGemini())
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
