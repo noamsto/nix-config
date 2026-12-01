@@ -17,6 +17,7 @@ import numpy as np
 import phrases
 import silence
 import testclips
+from test_adapter import FakeGemini
 
 WAIT = 10  # bound on every synchronisation wait, so a bug fails instead of hanging
 FILLERS = "uh|um|er|ah|eh|hmm|hm|mm|mhm"
@@ -547,8 +548,6 @@ class TrimmingAdapterEndToEndTest(unittest.TestCase):
 
     def test_completed_empty_upstream_reply_is_not_sent_to_local_fallback(self):
         """A 'heard nothing' upstream reply is an empty phrase, not an adapter failure."""
-        from test_adapter import FakeGemini
-
         fake = FakeGemini(raw=b'{"status": "completed", "usage": {"total_input_tokens": 12}}')
         self.addCleanup(fake.close)
         config = adapter.Config(api_key="k", port=0, base_url=fake.url, trim=None)
