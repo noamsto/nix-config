@@ -185,6 +185,9 @@ in {
       # productivity
       glow # markdown previewer in terminal
 
+      # plain d2 CLI for SVG renders; aeye's carousel uses its own bundled renderer
+      d2
+
       # system call monitoring
       lsof # list open files
 
