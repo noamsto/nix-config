@@ -613,12 +613,11 @@ restart_service() {
   log_debug "Service $service not running or not found"
 }
 
-# Quit the Thunar daemon so the next launch reads the new GTK_THEME. GTK3 gives
-# that variable precedence over dconf and settings.ini, and a running daemon
-# keeps the value it started with. Only on a real theme change: restore/sync
-# must not close the user's open windows. Quitting also closes open windows and
-# aborts in-flight copies/moves. Skipped when the dconf/gtk update failed, which
-# returns before the env update, so the relaunched daemon would stay stale.
+# GTK3 gives GTK_THEME precedence over dconf and settings.ini, and the Thunar
+# daemon keeps the value it started with: quit it so the next launch re-reads
+# it. Closes open windows and aborts in-flight copies, so only call it on a
+# real theme change, never from restore/sync. Skipped when the gtk update
+# failed, since the env would still be stale.
 restart_thunar() {
   [[ " ${FAILED_UPDATES[*]:-} " == *" gtk "* ]] && return 0
   thunar -q 2>/dev/null || true
