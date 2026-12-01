@@ -426,6 +426,16 @@
             default = 1.5;
             description = "Phrases shorter than this many seconds are merged into the next one.";
           };
+          holdSecs = lib.mkOption {
+            type = lib.types.numbers.nonnegative;
+            default = 2.0;
+            description = "A phrase shorter than minSecs waits this many seconds after it ends, counting silence only, for more speech to merge with.";
+          };
+          preRollSecs = lib.mkOption {
+            type = lib.types.numbers.nonnegative;
+            default = 0.2;
+            description = "Seconds of audio kept before each detected phrase so the first word is not clipped.";
+          };
         };
       };
       hardware.thinkpad.enable = lib.mkOption {

@@ -1,0 +1,26 @@
+direction: down
+
+mic: "arecord\n(plug:default)"
+vad: "StreamingVad\n0.2 s pre-roll\nstamps cut time" {class: good}
+merger: "Merger\nhold 2.0 s, speech length\nholdSecs / preRollSecs" {class: good}
+pipeline: "PhrasePipeline\nper-phrase timing record" {class: accent}
+adapter: "adapter.py\nupstream= bytes= log\nX-Upstream-Seconds" {class: accent}
+gemini: "Gemini Transcribe\nhe-IL, en-US"
+local: "Parakeet fallback\nonly on real errors" {class: good}
+emit: "OrderedEmitter\nclean_text"
+wtype: wtype
+log: "runtime log\nphrase seq= line" {class: info}
+bench: "stt_compare --pipeline\nsynthetic benchmark" {class: info}
+
+mic -> vad: "16 kHz PCM" {style.animated: true}
+vad -> merger: "segment" {style.animated: true}
+merger -> pipeline: "short phrase waits\n~1.1 s after cut" {style.animated: true; class: good}
+pipeline -> adapter: "WAV + prompt, trim=off" {style.animated: true}
+adapter -> gemini: "upload + inference" {style.animated: true}
+gemini -> adapter: "completed, no steps\n→ 200 text \"\"" {class: good}
+pipeline -> local: "connection error / 5xx"
+adapter -> emit: text
+local -> emit: text
+emit -> wtype: "in spoken order"
+pipeline -> log: "timings only"
+bench -> pipeline: "replays clips"

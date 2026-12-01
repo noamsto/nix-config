@@ -10,6 +10,7 @@ import os
 import re
 import socket
 import sys
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -62,6 +63,8 @@ class Result:
     seconds_in: float
     seconds_sent: float
     untrimmed: bool = False
+    upstream_s: float | None = None
+    bytes_sent: int | None = None
 
 
 class UpstreamError(Exception):
@@ -87,7 +90,8 @@ def build_interaction(base_url, model, input_parts, generation_config=None):
 
 
 def extract_text(response):
-    """Return the transcript, or None when the response has no model_output step."""
+    """Return the transcript. A completed response with no model_output step
+    (the model heard nothing) is "", any other response without one is None."""
     if not isinstance(response, dict):
         return None
     texts = []
@@ -99,7 +103,9 @@ def extract_text(response):
         for content in step.get("content", []):
             if content.get("type") == "text":
                 texts.append(content.get("text", ""))
-    return "".join(texts).strip() if found else None
+    if found:
+        return "".join(texts).strip()
+    return "" if response.get("status") == "completed" else None
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -187,6 +193,7 @@ def transcribe(config, audio, mime_type, prompt=None, trim=True):
         transcription["language_codes"] = config.language_codes
     if config.smart:
         transcription["mode"] = "smart"
+    started = time.monotonic()
     text = call_gemini(
         config.base_url,
         config.api_key,
@@ -195,7 +202,8 @@ def transcribe(config, audio, mime_type, prompt=None, trim=True):
         [audio_part(audio, mime_type)],
         {"transcription_config": transcription},
     )
-    return Result(text, seconds_in, seconds_sent, untrimmed)
+    upstream_s = time.monotonic() - started
+    return Result(text, seconds_in, seconds_sent, untrimmed, upstream_s, len(audio))
 
 
 def parse_multipart(content_type, body):
@@ -233,13 +241,19 @@ def make_handler(config):
                 line = f"audio in={result.seconds_in:.2f}s sent={result.seconds_sent:.2f}s"
                 if not result.seconds_sent:
                     line += " (no speech)"
+            if result.upstream_s is not None:
+                line += f" upstream={result.upstream_s:.2f}s bytes={result.bytes_sent}"
+                if result.text == "":
+                    line += " (empty reply)"
             sys.stderr.write(f"voxtype-gemini: {line}\n")
 
-        def reply(self, status, payload):
+        def reply(self, status, payload, headers=()):
             data = json.dumps(payload).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
+            for name, value in headers:
+                self.send_header(name, value)
             self.end_headers()
             self.wfile.write(data)
 
@@ -282,7 +296,10 @@ def make_handler(config):
             except UpstreamError as err:
                 return self.reply(err.status, {"error": str(err)})
             self.log_audio(result)
-            self.reply(200, {"text": result.text})
+            headers = []
+            if result.upstream_s is not None:
+                headers.append(("X-Upstream-Seconds", f"{result.upstream_s:.3f}"))
+            self.reply(200, {"text": result.text}, headers)
 
     return Handler
 

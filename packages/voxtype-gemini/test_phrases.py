@@ -17,8 +17,11 @@ from phrases import VAD_RATE, Merger, OrderedEmitter, PhrasePipeline, Segment
 WAIT = 10  # bound on every synchronisation wait, so a bug fails instead of hanging
 
 
-def seg(start, seconds, value=0.5):
-    return Segment(start, np.full(round(seconds * VAD_RATE), value, dtype=np.float32))
+def seg(start, seconds, value=0.5, cut=None):
+    samples = np.full(round(seconds * VAD_RATE), value, dtype=np.float32)
+    if cut is None:
+        return Segment(start, samples)
+    return Segment(start, samples, cut=cut)
 
 
 def tagged(tag, seconds=2.0):
@@ -55,7 +58,7 @@ class Recorder:
         self.segments = []
         self.closed = False
 
-    def submit(self, segment):
+    def submit(self, segment, release=None):
         self.segments.append(segment)
         return len(self.segments) - 1
 
@@ -110,6 +113,20 @@ class MergerTest(unittest.TestCase):
         self.assertAlmostEqual(merged.seconds, 0.5 + 0.5 + 3.0)
         self.assertEqual(m.flush(), [])
 
+    def test_short_test_excludes_pre_roll(self):
+        m = Merger(min_s=1.5)
+        a = Segment(1.0, np.full(round(1.3 * VAD_RATE), 0.1, dtype=np.float32), lead=0.3)
+        self.assertEqual(m.feed(a), [])
+        (merged,) = m.feed(seg(2.5, 1.5))
+        self.assertEqual(merged.start, 1.0)
+        self.assertAlmostEqual(merged.lead, 0.3)
+
+    def test_same_total_without_pre_roll_is_held_as_before(self):
+        m = Merger(min_s=1.5)
+        self.assertEqual(m.feed(seg(1.0, 1.3)), [])
+        (merged,) = m.feed(seg(2.5, 1.5))
+        self.assertEqual(merged.lead, 0.0)
+
     def test_tick_releases_held_after_hold(self):
         m = Merger(hold_s=3.0)
         s = seg(0.0, 0.5)
@@ -128,6 +145,23 @@ class MergerTest(unittest.TestCase):
         m.feed(s)
         self.assertEqual(m.flush(), [s])
         self.assertEqual(m.flush(), [])
+
+
+class MergerCutTest(unittest.TestCase):
+    def test_merged_segment_carries_incoming_cut(self):
+        m = Merger()
+        a = seg(1.0, 0.5, value=0.1, cut=2.4)
+        b = seg(1.8, 1.25, value=0.2, cut=3.9)
+        self.assertEqual(m.feed(a), [])
+        (merged,) = m.feed(b)
+        self.assertEqual(merged.cut, 3.9)
+
+    def test_unmerged_long_segment_is_same_object_with_its_cut(self):
+        m = Merger()
+        s = seg(0.0, 2.0, cut=2.9)
+        (out,) = m.feed(s)
+        self.assertIs(out, s)
+        self.assertEqual(out.cut, 2.9)
 
 
 class OrderedEmitterTest(unittest.TestCase):
@@ -280,8 +314,8 @@ class PipelineTest(EmitCase):
                 self.all_submitted = threading.Event()
                 self.closing = threading.Event()
 
-            def submit(self, segment):
-                seq = super().submit(segment)
+            def submit(self, segment, release=None):
+                seq = super().submit(segment, release)
                 self.count += 1
                 if self.count == len(segment_chunks):
                     self.all_submitted.set()
@@ -492,15 +526,15 @@ class RunTest(unittest.TestCase):
         submitted_at = []
 
         class Watch(Recorder):
-            def submit(self, segment):
+            def submit(self, segment, release=None):
                 submitted_at.append(vad.chunk)
-                return super().submit(segment)
+                return super().submit(segment, release)
 
         recorder = Watch()
         phrases.run(FakeStream(bytes(round(3.6 * VAD_RATE) * 2)), vad, Merger(), recorder)
         self.assertEqual(recorder.segments, [short])
-        # 512-sample chunks of 0.032 s: the clock first reaches end 0.5 + hold 3.0 at chunk 110
-        self.assertEqual(submitted_at, [110])
+        # 512-sample chunks of 0.032 s: the clock first reaches end 0.5 + hold 2.0 = 2.5 s at chunk 79
+        self.assertEqual(submitted_at, [79])
 
     def test_tick_waits_while_speech_is_in_progress(self):
         short = seg(0.0, 0.5)
@@ -554,6 +588,69 @@ class RunTest(unittest.TestCase):
         self.assertEqual(segments, [short])
 
 
+class RunRecordTest(unittest.TestCase):
+    KEYS = frozenset({
+        "seq", "seconds", "start", "end", "cut", "release", "request_s",
+        "upstream_s", "source", "order_wait_s", "type_s", "outcome",
+    })  # fmt: skip
+
+    def record_for(self, transcribe):
+        records = []
+        emitted = []
+        pipeline = PhrasePipeline(transcribe, emitted.append, workers=1, report=records.append)
+        vad = RunTest.ScriptedVad({20: [seg(0.0, 0.5, cut=1.4)]})
+        stream = FakeStream(bytes(round(4.0 * VAD_RATE) * 2))
+        phrases.run(stream, vad, Merger(), pipeline)
+        self.assertEqual(len(records), 1, records)
+        return records[0], emitted
+
+    def test_ok_record_has_timings_and_hold_arithmetic(self):
+        rec, emitted = self.record_for(lambda samples, prompt: phrases.Transcript("x", "gemini", 0.1))
+        self.assertEqual(emitted, ["x"])
+        self.assertEqual(set(rec), self.KEYS)
+        held = Merger().hold_s - (rec["cut"] - rec["end"])
+        self.assertLessEqual(abs((rec["release"] - rec["cut"]) - held), 0.032)
+        self.assertEqual(rec["source"], "gemini")
+        self.assertEqual(rec["upstream_s"], 0.1)
+        self.assertEqual(rec["outcome"], "ok")
+        self.assertIsNotNone(rec["type_s"])
+
+    def test_empty_transcript_record(self):
+        rec, emitted = self.record_for(lambda samples, prompt: "")
+        self.assertEqual(emitted, [])
+        self.assertEqual(rec["outcome"], "empty")
+        self.assertIsNone(rec["type_s"])
+
+    def test_failing_done_callback_does_not_strand_queued_phrase(self):
+        emitted = []
+
+        def done(seq, emit_start, emit_end):
+            if seq == 0:
+                raise RuntimeError("secret text")
+
+        e = OrderedEmitter(emitted.append, done=done)
+        e.reserve()
+        e.reserve()
+        e.complete(1, "second")
+        self.assertEqual(emitted, [])
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            e.complete(0, "first")
+        self.assertEqual(emitted, ["first", "second"])
+        logged = err.getvalue()
+        self.assertIn("report failed: RuntimeError", logged)
+        self.assertNotIn("secret", logged)
+
+    def test_failed_transcript_record(self):
+        def transcribe(samples, prompt):
+            raise RuntimeError("boom")
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            rec, emitted = self.record_for(transcribe)
+        self.assertEqual(emitted, [])
+        self.assertEqual(rec["outcome"], "failed")
+
+
 class RealVadPhrasesTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -562,6 +659,7 @@ class RealVadPhrasesTest(unittest.TestCase):
         cls.a = cls.say("please open a new account for me today", "a.wav")
         cls.b = cls.say("and then close the old savings account", "b.wav")
         cls.yes = cls.say("yes", "yes.wav")
+        cls.short = cls.say("yes please do that", "short.wav")
 
     @classmethod
     def tearDownClass(cls):
@@ -583,18 +681,92 @@ class RealVadPhrasesTest(unittest.TestCase):
             out += vad.accept(signal[i : i + chunk])
         return out + vad.flush()
 
-    def merged_segments(self, signal, chunk=512):
+    def merged_segments(self, signal, chunk=512, vad=None, merger=None):
         recorder = Recorder()
         stream = FakeStream(pcm_bytes(signal))
         n = phrases.run(
-            stream, phrases.StreamingVad(self.model), Merger(), recorder, chunk_samples=chunk
+            stream,
+            vad or phrases.StreamingVad(self.model),
+            merger or Merger(),
+            recorder,
+            chunk_samples=chunk,
         )
         self.assertEqual(n, len(recorder.segments))
         return recorder.segments
 
+    def stream_segments(self, signal, chunk=512, **kwargs):
+        vad = phrases.StreamingVad(self.model, **kwargs)
+        out = []
+        for i in range(0, len(signal), chunk):
+            out += vad.accept(signal[i : i + chunk])
+        return out + vad.flush()
+
+    def assert_samples_from_stream(self, seg, signal):
+        begin = round(seg.start * VAD_RATE)
+        np.testing.assert_array_equal(seg.samples, signal[begin : begin + len(seg.samples)])
+
+    def test_pre_roll_moves_start_before_the_onset_and_keeps_stream_samples(self):
+        sig = self.signal(1.0, self.a, 1.5)
+        onset = 1.0 + np.flatnonzero(np.abs(self.a) > 0.002)[0] / VAD_RATE
+        (seg,) = self.stream_segments(sig, pre_roll_s=0.3)
+        self.assertLessEqual(seg.start, onset - 0.25)
+        self.assert_samples_from_stream(seg, sig)
+
+    def test_pre_roll_clamps_at_stream_start(self):
+        sig = self.signal(0.1, self.a, 1.5)
+        (seg,) = self.stream_segments(sig, pre_roll_s=0.3)
+        self.assertGreaterEqual(seg.start, 0.0)
+        self.assert_samples_from_stream(seg, sig)
+
+    def test_default_pre_roll_is_200ms(self):
+        sig = self.signal(1.0, self.a, 1.5)
+        (default,) = self.stream_segments(sig)
+        (zero,) = self.stream_segments(sig, pre_roll_s=0.0)
+        self.assertAlmostEqual(zero.start - default.start, 0.2, delta=0.01)
+
+    def test_pre_roll_never_reaches_back_past_the_history_window(self):
+        def trimmed(text, name):
+            clip = self.say(text, name)
+            voiced = np.flatnonzero(np.abs(clip) > 0.002)
+            return clip[voiced[0] : voiced[-1] + 1]
+
+        long_a = trimmed(
+            "please open a new account for me today and then close the old savings account"
+            " because I no longer need it",
+            "long_a.wav",
+        )
+        long_b = trimmed(
+            "the quick brown fox jumps over the lazy dog while seven wizards box quickly",
+            "long_b.wav",
+        )
+        sig = self.signal(0.5, *[long_a, long_b] * 8, 1.5)
+        self.assertGreater(len(sig) / VAD_RATE, 30.0)
+        segs = self.stream_segments(sig, pause_s=0.9, pre_roll_s=0.2)
+        self.assertTrue(segs)
+        for seg in segs:
+            self.assertLessEqual(seg.lead, 0.2 + 1e-6)
+            self.assert_samples_from_stream(seg, sig)
+
+    def test_cut_lies_between_pause_and_consumed_time(self):
+        sig = self.signal(0.5, self.a, 1.3, self.b, 1.5)
+        vad = phrases.StreamingVad(self.model)
+        chunk = 512
+        checked = 0
+        for i in range(0, len(sig), chunk):
+            consumed = min(i + chunk, len(sig)) / VAD_RATE
+            for s in vad.accept(sig[i : i + chunk]):
+                self.assertLessEqual(s.end + 0.5, s.cut)
+                self.assertLessEqual(s.cut, consumed)
+                checked += 1
+        for s in vad.flush():
+            self.assertLessEqual(s.cut, len(sig) / VAD_RATE)
+            checked += 1
+        self.assertGreaterEqual(checked, 2)
+
     def test_pause_longer_than_threshold_splits(self):
         sig = self.signal(0.5, self.a, 1.3, self.b, 1.5)
-        first, second = self.merged_segments(sig)
+        vad = phrases.StreamingVad(self.model, pre_roll_s=0.0)
+        first, second = self.merged_segments(sig, vad=vad)
         self.assertAlmostEqual(first.start, 0.5, delta=0.15)
         self.assertAlmostEqual(second.start, 0.5 + len(self.a) / VAD_RATE + 1.3, delta=0.15)
         self.assertAlmostEqual(first.seconds, len(self.a) / VAD_RATE, delta=0.5)
@@ -610,9 +782,19 @@ class RealVadPhrasesTest(unittest.TestCase):
         sig = self.signal(0.5, self.yes, 1.3, self.b, 1.5)
         short, long = self.raw_segments(sig)
         self.assertLess(short.seconds, 1.5)
-        (merged,) = self.merged_segments(sig)
+        # the hold must exceed the resume gap plus ~0.3 s of speech-detection lag
+        (merged,) = self.merged_segments(sig, merger=Merger(hold_s=3.0))
         self.assertAlmostEqual(merged.start, short.start, places=3)
         self.assertAlmostEqual(merged.seconds, short.seconds + 0.5 + long.seconds, delta=0.01)
+
+    def test_default_hold_merges_a_1_3s_resume(self):
+        sig = self.signal(0.5, self.yes, 1.3, self.b, 1.5)
+        self.assertEqual(len(self.merged_segments(sig)), 1)
+
+    def test_pre_roll_does_not_defeat_short_utterance_merge(self):
+        sig = self.signal(1.0, self.short, 1.3, self.b, 1.5)
+        vad = phrases.StreamingVad(self.model, pre_roll_s=0.3)
+        self.assertEqual(len(self.merged_segments(sig, vad=vad, merger=Merger(hold_s=3.0))), 1)
 
     def test_segment_count_independent_of_chunk_size(self):
         sig = self.signal(0.5, self.a, 1.3, self.b, 1.3, self.yes, 0.4, self.a, 1.5)

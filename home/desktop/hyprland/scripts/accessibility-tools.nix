@@ -40,7 +40,7 @@ in {
           sherpaDictate.override {
             geminiPhrases = {
               url = "http://127.0.0.1:${toString gemini.port}";
-              inherit (gemini.phrase) pauseSecs minSecs;
+              inherit (gemini.phrase) pauseSecs minSecs holdSecs preRollSecs;
             };
           }
         else sherpaDictate
@@ -54,6 +54,8 @@ in {
       VOXTYPE_GEMINI_LANGUAGE_CODES = lib.concatStringsSep "," gemini.languageCodes;
       VOXTYPE_GEMINI_PHRASE_PAUSE_SECS = toString gemini.phrase.pauseSecs;
       VOXTYPE_GEMINI_PHRASE_MIN_SECS = toString gemini.phrase.minSecs;
+      VOXTYPE_GEMINI_PHRASE_HOLD_SECS = toString gemini.phrase.holdSecs;
+      VOXTYPE_GEMINI_PHRASE_PRE_ROLL_SECS = toString gemini.phrase.preRollSecs;
     }
     // silenceEnv
     // lib.optionalAttrs gemini.smartTranscription {VOXTYPE_GEMINI_SMART = "1";});

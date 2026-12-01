@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import socket
 import stat
@@ -16,6 +17,7 @@ import numpy as np
 import phrases
 import silence
 import testclips
+from test_adapter import FakeGemini
 
 WAIT = 10  # bound on every synchronisation wait, so a bug fails instead of hanging
 FILLERS = "uh|um|er|ah|eh|hmm|hm|mm|mhm"
@@ -127,6 +129,17 @@ class AdapterClientTest(unittest.TestCase):
         with self.assertRaises(OSError):
             phrases.adapter_transcribe(self.server.url, SAMPLES, None)
         self.assertEqual(len(self.server.requests), 1)
+
+    def test_upstream_seconds_header_is_reported(self):
+        self.server.behave = lambda i, f: (200, {"text": "hi"}, {"X-Upstream-Seconds": "0.250"})
+        text = phrases.adapter_transcribe(self.server.url, SAMPLES, None)
+        self.assertEqual(text, "hi")
+        self.assertEqual(text.upstream_s, 0.25)
+        self.assertEqual(text.source, "gemini")
+
+    def test_missing_upstream_seconds_header_is_none(self):
+        text = phrases.adapter_transcribe(self.server.url, SAMPLES, None)
+        self.assertIsNone(text.upstream_s)
 
 
 class FallbackTest(unittest.TestCase):
@@ -279,9 +292,18 @@ class CliArgsTest(unittest.TestCase):
         }
         args = phrases.parse_args(["--url", "http://x"], env)
         self.assertEqual((args.vad_model, args.pause, args.min_phrase), ("model.onnx", 1.1, 2.5))
-        self.assertEqual((args.hold, args.device, args.wtype), (3.0, "plug:default", "wtype"))
+        self.assertEqual((args.hold, args.device, args.wtype), (2.0, "plug:default", "wtype"))
+        self.assertEqual(phrases.parse_args(["--url", "http://x"], {**env, "VOXTYPE_GEMINI_PHRASE_HOLD_SECS": "2.5"}).hold, 2.5)
         self.assertIsNone(args.local_model_dir)
         self.assertFalse(args.no_context)
+
+    def test_pre_roll_defaults_to_200ms_and_reads_environment(self):
+        base = {"VOXTYPE_GEMINI_VAD_MODEL": "m"}
+        self.assertEqual(phrases.parse_args(["--url", "http://x"], base).pre_roll, 0.2)
+        env = {**base, "VOXTYPE_GEMINI_PHRASE_PRE_ROLL_SECS": "0.4"}
+        self.assertEqual(phrases.parse_args(["--url", "http://x"], env).pre_roll, 0.4)
+        args = phrases.parse_args(["--url", "http://x", "--pre-roll", "0.1"], env)
+        self.assertEqual(args.pre_roll, 0.1)
 
 
 def vad_env():
@@ -411,6 +433,12 @@ class EndToEndTest(unittest.TestCase):
         for text in replies:
             self.assertNotIn(text, err)
         self.assertNotIn("first", err)
+        lines = [
+            line
+            for line in err.splitlines()
+            if re.match(r"^voxtype-gemini-phrases: phrase seq=\d+ .* outcome=ok$", line)
+        ]
+        self.assertEqual(len(lines), 2, err)
         for req in self.server.requests:
             wav = silence.read_wav(req["file"][1])
             self.assertEqual((wav.rate, wav.channels), (16000, 1))
@@ -516,6 +544,46 @@ class TrimmingAdapterEndToEndTest(unittest.TestCase):
 
         self.assertEqual(self.typed(), ["--", "dictated words ", "--", "dictated words "])
         self.assertEqual(call_gemini.call_count, 2)
+
+
+    def test_completed_empty_upstream_reply_is_not_sent_to_local_fallback(self):
+        """A 'heard nothing' upstream reply is an empty phrase, not an adapter failure."""
+        fake = FakeGemini(raw=b'{"status": "completed", "usage": {"total_input_tokens": 12}}')
+        self.addCleanup(fake.close)
+        config = adapter.Config(api_key="k", port=0, base_url=fake.url, trim=None)
+        server = adapter.make_server(config)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        class WrongLocal:
+            def __init__(self, model_dir):
+                pass
+
+            def __call__(self, samples, prompt=None):
+                return "WRONG"
+
+        err = io.StringIO()
+        with (
+            mock.patch.object(phrases, "LocalRecognizer", WrongLocal),
+            mock.patch.object(phrases, "notify") as notify,
+            contextlib.redirect_stderr(err),
+        ):
+            phrases.main(
+                [
+                    "--url", f"http://127.0.0.1:{server.server_address[1]}",
+                    "--input-file", self.clip_path,
+                    "--local-model-dir", "dummy",
+                    "--wtype", self.wtype,
+                    "--no-context",
+                ],
+                environ={"VOXTYPE_GEMINI_VAD_MODEL": self.model},
+            )  # fmt: skip
+
+        self.assertEqual(self.typed(), [])
+        notify.assert_not_called()
+        self.assertRegex(err.getvalue(), r"phrase \d+\.\d\ds empty")
+        self.assertNotIn("fallback", err.getvalue())
 
 
 if __name__ == "__main__":

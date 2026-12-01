@@ -1,0 +1,21 @@
+direction: down
+
+mic: "arecord\n(plug:default)"
+vad: "StreamingVad\nphrases.py\npause_s = 0.9 s" {class: warn}
+merger: "Merger\nmin_s 1.5 s, hold_s 3.0 s" {class: warn}
+pipeline: "PhrasePipeline\n4 workers, ordered"
+adapter: "adapter.py\n/v1/audio/transcriptions"
+gemini: "Gemini Transcribe\nhe-IL, en-US\n+ context vocabulary" {class: warn}
+local: "Parakeet fallback\nno Hebrew" {class: warn}
+emit: "OrderedEmitter\nclean_text"
+wtype: wtype
+
+mic -> vad: "16 kHz PCM" {style.animated: true}
+vad -> merger: "segment, after 0.9 s silence" {style.animated: true}
+merger -> pipeline: "short phrase waits\n~3 s silence" {style.animated: true; class: warn}
+pipeline -> adapter: "WAV + prompt, trim=off" {style.animated: true}
+adapter -> gemini: "upload + inference" {style.animated: true}
+pipeline -> local: "adapter error"
+gemini -> emit: text
+local -> emit: "text (wrong for Hebrew)"
+emit -> wtype: "in spoken order"
