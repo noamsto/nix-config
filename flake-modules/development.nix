@@ -104,6 +104,9 @@
         # greetd IPC against the real PAM chain: a typed password never waits on
         # the fingerprint reader; only an empty submit uses it.
         greetd-pam = import ../nixos/hyprland/greetd-pam-test.nix {inherit pkgs;};
+        # Only `start` of the two deploy units is allowed to the configured
+        # user, against the real polkit and systemd job modes.
+        agent-deploy = import ../nixos/services/agent-deploy-test.nix {inherit pkgs;};
         # Drives the real keyring TPM unlock units in a VM: one unlock per new
         # keyring control socket, and a broken PCR 7 seal notifies once.
         keyring-tpm-unlock = import ../nixos/hyprland/keyring-tpm-unlock-test.nix {inherit pkgs;};
@@ -152,6 +155,13 @@
         # The example host with declarative Jellyfin, Open Subtitles and library
         # subtitle options: generated config and units hold secret paths only.
         jellyfin-declarative-eval = import ../nixos/services/jellyfin-declarative-eval-check.nix {
+          inherit pkgs;
+          inherit (inputs.self.nixosConfigurations) example;
+        };
+
+        # The example host with the agent deploy trigger enabled: option
+        # assertions, exact unit strings and the polkit fragment.
+        agent-deploy-eval = import ../nixos/services/agent-deploy-eval-check.nix {
           inherit pkgs;
           inherit (inputs.self.nixosConfigurations) example;
         };

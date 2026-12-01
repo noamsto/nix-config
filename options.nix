@@ -207,6 +207,29 @@
           description = "Extra Claude Code auto-mode allow rules for this host, added to the --settings overlay after \"$defaults\"; empty adds nothing.";
         };
       };
+      deploy.agentTrigger = {
+        enable = lib.mkOption {
+          type = lib.types.bool;
+          default = false;
+          description = "Whether to install the root-run deploy units that `user` may start without a password. The user can trigger a deploy but never choose what deploys: the flake ref and host are fixed by these options.";
+        };
+        flake = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          description = "Remote flake ref the deploy unit builds, e.g. `github:owner/repo`. Must be a remote ref (`github:`, `git+https://` or `git+ssh://`) with no query or fragment, so the build never reads a local path the triggering user could write; required when enabled.";
+        };
+        host = lib.mkOption {
+          type = lib.types.str;
+          default = config.networking.hostName;
+          defaultText = lib.literalExpression "config.networking.hostName";
+          description = "NixOS configuration attribute the deploy unit switches to, fixed here so the triggering user cannot pick another host.";
+        };
+        user = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          description = "User allowed to start the deploy units without a password; required when enabled. Must not be a Nix trusted user, since a trusted Nix user can poison the store that the deploy builds from.";
+        };
+      };
       terminal = {
         kittyBidi.enable = lib.mkOption {
           type = lib.types.bool;
