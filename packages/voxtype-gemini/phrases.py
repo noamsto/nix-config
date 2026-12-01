@@ -101,11 +101,13 @@ class StreamingVad:
             start = seg.start
             lead = 0
             if self._pre_roll:
-                begin = max(self._history_start, start - self._pre_roll)
-                head = self._history[begin - self._history_start : start - self._history_start]
+                # a segment can start before the history window; negative indices would wrap
+                end = max(0, start - self._history_start)
+                begin = max(0, end - self._pre_roll)
+                head = self._history[begin:end]
                 samples = np.concatenate([head, samples])
                 lead = len(head)
-                start = begin
+                start -= lead
             out.append(Segment(start / VAD_RATE, samples, self._consumed / VAD_RATE, lead / VAD_RATE))
             self._detector.pop()
         return out
@@ -188,8 +190,13 @@ class OrderedEmitter:
                 self._finish(popped, emit_start, time.monotonic())
 
     def _finish(self, seq, emit_start, emit_end):
-        if self._done is not None:
+        if self._done is None:
+            return
+        try:
             self._done(seq, emit_start, emit_end)
+        # an escaped exception would stop the drain and strand every later phrase
+        except Exception as exc:  # noqa: BLE001
+            log(f"report failed: {type(exc).__name__}")
 
 
 class PhrasePipeline:

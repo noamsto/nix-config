@@ -621,6 +621,22 @@ class RunRecordTest(unittest.TestCase):
         self.assertEqual(rec["outcome"], "empty")
         self.assertIsNone(rec["type_s"])
 
+    def test_failing_report_does_not_strand_later_phrases(self):
+        def report(rec):
+            if rec["seq"] == 0:
+                raise RuntimeError("secret text")
+
+        emitted = []
+        pipeline = PhrasePipeline(lambda samples, prompt: "x", emitted.append, workers=1, report=report)
+        vad = RunTest.ScriptedVad({20: [seg(0.0, 3.0)], 200: [seg(4.0, 3.0)]})
+        stream = FakeStream(bytes(round(10.0 * VAD_RATE) * 2))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            phrases.run(stream, vad, Merger(), pipeline)
+        self.assertEqual(emitted, ["x", "x"])
+        self.assertIn("report failed: RuntimeError", err.getvalue())
+        self.assertNotIn("secret", err.getvalue())
+
     def test_failed_transcript_record(self):
         def transcribe(samples, prompt):
             raise RuntimeError("boom")
@@ -703,6 +719,29 @@ class RealVadPhrasesTest(unittest.TestCase):
         (default,) = self.stream_segments(sig)
         (zero,) = self.stream_segments(sig, pre_roll_s=0.0)
         self.assertAlmostEqual(zero.start - default.start, 0.2, delta=0.01)
+
+    def test_pre_roll_never_reaches_back_past_the_history_window(self):
+        def trimmed(text, name):
+            clip = self.say(text, name)
+            voiced = np.flatnonzero(np.abs(clip) > 0.002)
+            return clip[voiced[0] : voiced[-1] + 1]
+
+        long_a = trimmed(
+            "please open a new account for me today and then close the old savings account"
+            " because I no longer need it",
+            "long_a.wav",
+        )
+        long_b = trimmed(
+            "the quick brown fox jumps over the lazy dog while seven wizards box quickly",
+            "long_b.wav",
+        )
+        sig = self.signal(0.5, *[long_a, long_b] * 8, 1.5)
+        self.assertGreater(len(sig) / VAD_RATE, 30.0)
+        segs = self.stream_segments(sig, pause_s=0.9, pre_roll_s=0.2)
+        self.assertTrue(segs)
+        for seg in segs:
+            self.assertLessEqual(seg.lead, 0.2 + 1e-6)
+            self.assert_samples_from_stream(seg, sig)
 
     def test_cut_lies_between_pause_and_consumed_time(self):
         sig = self.signal(0.5, self.a, 1.3, self.b, 1.5)

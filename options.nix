@@ -427,7 +427,7 @@
             description = "Phrases shorter than this many seconds are merged into the next one.";
           };
           holdSecs = lib.mkOption {
-            type = lib.types.numbers.positive;
+            type = lib.types.numbers.nonnegative;
             default = 2.0;
             description = "A phrase shorter than minSecs waits this many seconds after it ends, counting silence only, for more speech to merge with.";
           };
