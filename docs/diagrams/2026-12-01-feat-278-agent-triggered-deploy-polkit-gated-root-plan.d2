@@ -1,0 +1,26 @@
+direction: right
+agent: "automation agent (unprivileged user)"
+polkit: "polkit rule (NEW): manage-units, exact unit, verb start, subject.user" {style.stroke: green}
+lock: "nixos-deploy-locked (NEW): root-only /run/switch-as-owner.lock" {style.stroke: green}
+deploy: "nixos-deploy.service (NEW): record-undo + nixos-rebuild switch --flake FIXED#host --refresh --no-update-lock-file" {style.stroke: green}
+rollback: "nixos-deploy-rollback.service (NEW): nixos-deploy-undo, only the agent's last deploy, once" {style.stroke: green}
+record: "/var/lib/nixos-deploy/undo (NEW): PRE/POST links + store paths, root-only" {style.stroke: green}
+status: "/run/nixos-deploy/<unit> (NEW): ExecStopPost outcome, world-readable" {style.stroke: green}
+upgrade: "nixos/core/auto-upgrade.nix: nixos-upgrade"
+remote: "remote flake default branch (GitHub)"
+mod: "nixos/services/agent-deploy.nix (NEW) + assertions; options.nix agentTrigger.*" {style.stroke: green}
+tests: "checks: agent-deploy VM test (2 nodes), agent-deploy-eval (NEW)" {style.stroke: green}
+agent -> polkit: "systemctl start"
+polkit -> deploy: "YES"
+polkit -> rollback: "YES"
+deploy -> lock
+rollback -> lock
+upgrade -> lock: "same lock"
+deploy -> remote: "fixed ref, fresh fetch"
+deploy -> record: "writes when profile moved"
+rollback -> record: "verifies, consumes"
+deploy -> status
+rollback -> status
+agent -> status: "polls"
+mod -> polkit
+tests -> mod: "assert, stub, fake rebuild"

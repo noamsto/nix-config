@@ -1,0 +1,12 @@
+direction: right
+agent: "automation agent (unprivileged user)"
+sudo: "sudo nixos-rebuild"
+owner: "owner types a password per switch"
+upgrade: "nixos/core/auto-upgrade.nix: nixos-upgrade builds the local checkout as owner"
+nixconf: "nixos/core/nix.nix: trusted-users = @wheel"
+missing: "MISSING: trigger-only deploy path (fixed remote flake, polkit-gated)"
+agent -> sudo: "passwordless sudo is root over any local config"
+sudo -> owner: "else password prompt"
+agent -> missing: "can trigger, cannot choose"
+missing -> nixconf: "agent must not be a trusted Nix user"
+upgrade -> missing: "separate lock, overlap risk"
