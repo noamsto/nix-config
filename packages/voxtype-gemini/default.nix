@@ -44,7 +44,7 @@ in
 
     installPhase = ''
       runHook preInstall
-      install -Dm444 adapter.py silence.py phrases.py stt_compare.py -t $out/libexec/voxtype-gemini
+      install -Dm444 adapter.py silence.py phrases.py stt_compare.py testclips.py -t $out/libexec/voxtype-gemini
       makeWrapper ${pyEnv}/bin/python3 $out/bin/voxtype-gemini-adapter \
         --add-flags $out/libexec/voxtype-gemini/adapter.py \
         --set PYTHONPATH $out/libexec/voxtype-gemini \

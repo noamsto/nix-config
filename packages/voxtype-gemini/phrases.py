@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 import unicodedata
 import urllib.error
 import urllib.request
@@ -33,6 +34,7 @@ def log(msg):
 class Segment:
     start: float  # seconds on the stream clock
     samples: np.ndarray  # float32 mono at VAD_RATE
+    cut: float | None = None  # stream time when the VAD released it
 
     @property
     def seconds(self):
@@ -56,12 +58,14 @@ class StreamingVad:
         config.sample_rate = VAD_RATE
         self._detector = sherpa_onnx.VoiceActivityDetector(config, 60)
         self._pending = np.zeros(0, dtype=np.float32)
+        self._consumed = 0
 
     @property
     def speaking(self):
         return self._detector.is_speech_detected()
 
     def accept(self, samples):
+        self._consumed += len(samples)
         buf = np.concatenate([self._pending, samples])
         usable = len(buf) - len(buf) % VAD_WINDOW
         for i in range(0, usable, VAD_WINDOW):
@@ -71,6 +75,7 @@ class StreamingVad:
 
     def flush(self):
         if len(self._pending):
+            self._consumed += VAD_WINDOW - len(self._pending)
             self._detector.accept_waveform(
                 np.pad(self._pending, (0, VAD_WINDOW - len(self._pending)))
             )
@@ -82,7 +87,13 @@ class StreamingVad:
         out = []
         while not self._detector.empty():
             seg = self._detector.front
-            out.append(Segment(seg.start / VAD_RATE, np.asarray(seg.samples, dtype=np.float32)))
+            out.append(
+                Segment(
+                    seg.start / VAD_RATE,
+                    np.asarray(seg.samples, dtype=np.float32),
+                    self._consumed / VAD_RATE,
+                )
+            )
             self._detector.pop()
         return out
 
@@ -101,7 +112,9 @@ class Merger:
             held, self._held = self._held, None
             gap = max(0.0, seg.start - held.end)
             silence = np.zeros(round(min(gap, self.max_gap_s) * VAD_RATE), dtype=np.float32)
-            seg = Segment(held.start, np.concatenate([held.samples, silence, seg.samples]))
+            seg = Segment(
+                held.start, np.concatenate([held.samples, silence, seg.samples]), seg.cut
+            )
         if seg.seconds < self.min_s:
             self._held = seg
             return []
@@ -120,8 +133,9 @@ class Merger:
 class OrderedEmitter:
     """Emits results in sequence order, whatever order they complete in."""
 
-    def __init__(self, emit):
+    def __init__(self, emit, done=None):
         self._emit = emit
+        self._done = done
         self._lock = threading.Lock()
         # separate from _lock so reserve() never waits behind a slow emit
         self._emit_lock = threading.Lock()
@@ -143,32 +157,60 @@ class OrderedEmitter:
                 with self._lock:
                     if self._expected not in self._results:
                         return
-                    text = self._results.pop(self._expected)
+                    popped = self._expected
+                    text = self._results.pop(popped)
                     self._expected += 1
                 if not text:
+                    self._finish(popped, None, None)
                     continue
+                emit_start = time.monotonic()
                 try:
                     self._emit(text)
                 # an escaped exception would stop the drain and strand every later phrase
                 except Exception as exc:  # noqa: BLE001
                     log(f"emit failed: {type(exc).__name__}")
+                self._finish(popped, emit_start, time.monotonic())
+
+    def _finish(self, seq, emit_start, emit_end):
+        if self._done is not None:
+            self._done(seq, emit_start, emit_end)
 
 
 class PhrasePipeline:
     """Transcribes segments concurrently and emits their text in spoken order."""
 
-    def __init__(self, transcribe, emit, workers=4, context=True):
+    def __init__(self, transcribe, emit, workers=4, context=True, report=None):
         self._transcribe = transcribe
-        self._emitter = OrderedEmitter(emit)
+        self._emitter = OrderedEmitter(emit, self._done)
+        self._report = report
         self._context = context
         self._executor = futures.ThreadPoolExecutor(max_workers=workers)
         self._lock = threading.Lock()
         self._finished = {}  # seq -> non-empty transcript
         self._futures = set()
+        self._records = {}  # seq -> record, reported and dropped once the seq is popped
+        self._request_done = {}  # seq -> monotonic time the transcribe call returned
 
-    def submit(self, segment):
+    def submit(self, segment, release=None):
         samples = segment.samples if isinstance(segment, Segment) else segment
         seq = self._emitter.reserve()
+        is_segment = isinstance(segment, Segment)
+        record = {
+            "seq": seq,
+            "seconds": len(samples) / VAD_RATE,
+            "start": segment.start if is_segment else None,
+            "end": segment.end if is_segment else None,
+            "cut": segment.cut if is_segment else None,
+            "release": release,
+            "request_s": None,
+            "upstream_s": None,
+            "source": None,
+            "order_wait_s": None,
+            "type_s": None,
+            "outcome": "failed",
+        }
+        with self._lock:
+            self._records[seq] = record
         future = self._executor.submit(self._work, seq, samples)
         with self._lock:
             self._futures.add(future)
@@ -189,15 +231,35 @@ class PhrasePipeline:
 
     def _work(self, seq, samples):
         text = None
+        began = time.monotonic()
         try:
             text = self._transcribe(samples, self._prompt(seq))
+            outcome = "ok" if text else "empty"
         # a seq that never completes would stall every later phrase in the emitter
         except Exception as exc:  # noqa: BLE001
             log(f"phrase {seq} ({len(samples) / VAD_RATE:.2f}s) failed: {type(exc).__name__}")
-        if text:
-            with self._lock:
+            outcome = "failed"
+        finished = time.monotonic()
+        with self._lock:
+            if text:
                 self._finished[seq] = text
+            self._request_done[seq] = finished
+            record = self._records[seq]
+            record["request_s"] = finished - began
+            record["upstream_s"] = getattr(text, "upstream_s", None)
+            record["source"] = getattr(text, "source", None)
+            record["outcome"] = outcome
         self._emitter.complete(seq, text)
+
+    def _done(self, seq, emit_start, emit_end):
+        with self._lock:
+            record = self._records.pop(seq)
+            request_done = self._request_done.pop(seq)
+        if emit_start is not None:
+            record["order_wait_s"] = emit_start - request_done
+            record["type_s"] = emit_end - emit_start
+        if self._report is not None:
+            self._report(record)
 
     @property
     def pending(self):
@@ -217,14 +279,14 @@ class PhrasePipeline:
 def run(stream, vad, merger, pipeline, chunk_samples=512, stop=None):
     """Capture loop: never waits on transcription. Returns the number of segments submitted."""
     submitted = 0
+    consumed = 0
 
     def submit(segments):
         nonlocal submitted
         for seg in segments:
-            pipeline.submit(seg)
+            pipeline.submit(seg, release=consumed / VAD_RATE)
             submitted += 1
 
-    consumed = 0
     carry = b""
     while True:
         data = stream.read(chunk_samples * 2)
@@ -273,6 +335,19 @@ def _multipart(fields):
     return f"multipart/form-data; boundary={boundary}", bytes(body)
 
 
+class Transcript(str):
+    """Transcribed text that remembers which engine produced it and the upstream time."""
+
+    source: str
+    upstream_s: float | None
+
+    def __new__(cls, text, source, upstream_s):
+        obj = super().__new__(cls, text)
+        obj.source = source
+        obj.upstream_s = upstream_s
+        return obj
+
+
 def adapter_transcribe(url, samples, prompt, timeout=30.0):
     pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2")
     wav = silence.write_wav(silence.Wav(VAD_RATE, 1, pcm.tobytes(), len(pcm)))
@@ -293,10 +368,15 @@ def adapter_transcribe(url, samples, prompt, timeout=30.0):
         raise
     with response:
         payload = json.load(response)
+        header = response.headers.get("X-Upstream-Seconds")
     text = payload.get("text") if isinstance(payload, dict) else None
     if not isinstance(text, str):
         raise ValueError("adapter reply has no text")  # noqa: TRY004
-    return text
+    try:
+        upstream_s = float(header)
+    except (TypeError, ValueError):
+        upstream_s = None
+    return Transcript(text, "gemini", upstream_s)
 
 
 class LocalRecognizer:
@@ -353,7 +433,7 @@ class FallbackTranscriber:
                 log(f"phrase {seconds:.2f}s fallback ({type(exc).__name__}) failed: {type(local_exc).__name__}")
                 raise
             log(f"phrase {seconds:.2f}s fallback ({type(exc).__name__}) {'ok' if text else 'empty'}")
-            return text
+            return Transcript(text, "local", None)
         with self._lock:
             self._down = False
         log(f"phrase {seconds:.2f}s {'ok' if text else 'empty'}")
@@ -462,6 +542,20 @@ def notify(message):
         pass
 
 
+def log_record(rec):
+    def fmt(value, spec):
+        return "-" if value is None else format(value, spec)
+
+    log(
+        f"phrase seq={rec['seq']} seconds={fmt(rec['seconds'], '.2f')}"
+        f" start={fmt(rec['start'], '.2f')} end={fmt(rec['end'], '.2f')}"
+        f" cut={fmt(rec['cut'], '.2f')} release={fmt(rec['release'], '.2f')}"
+        f" request={fmt(rec['request_s'], '.3f')} upstream={fmt(rec['upstream_s'], '.3f')}"
+        f" source={rec['source'] or '-'} wait={fmt(rec['order_wait_s'], '.3f')}"
+        f" type={fmt(rec['type_s'], '.3f')} outcome={rec['outcome']}"
+    )
+
+
 def main(argv=None, environ=None):
     args = parse_args(argv, os.environ if environ is None else environ)
 
@@ -476,7 +570,10 @@ def main(argv=None, environ=None):
 
     local = LocalRecognizer(args.local_model_dir) if args.local_model_dir else None
     pipeline = PhrasePipeline(
-        FallbackTranscriber(args.url, local, notify), emit, context=not args.no_context
+        FallbackTranscriber(args.url, local, notify),
+        emit,
+        context=not args.no_context,
+        report=log_record,
     )
     vad = StreamingVad(args.vad_model, pause_s=args.pause, threshold=args.vad_threshold)
     merger = Merger(min_s=args.min_phrase, hold_s=args.hold)

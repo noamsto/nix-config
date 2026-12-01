@@ -1,5 +1,6 @@
 import base64
 import contextlib
+import email
 import io
 import json
 import os
@@ -7,10 +8,13 @@ import re
 import shutil
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
+import numpy as np
+import phrases
 import silence
 import stt_compare
 import testclips
@@ -228,6 +232,246 @@ class CompareCliTest(unittest.TestCase):
         self.assertRegex(lines[4], rf"^  {flash}\s+{flash}/low text$")
         self.assertEqual(len(lines), 5)
         self.assertEqual(self.server.requests, [])
+
+
+class StubAdapter:
+    """Loopback adapter: replies with the reference of the render nearest the received audio length."""
+
+    def __init__(self, references):
+        self.references = references  # [(render seconds, text)]
+        self.requests = []  # received audio seconds
+        self._lock = threading.Lock()
+        owner = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                raw = self.rfile.read(int(self.headers["Content-Length"]))
+                message = email.message_from_bytes(
+                    b"Content-Type: " + self.headers["Content-Type"].encode() + b"\r\n\r\n" + raw
+                )
+                audio = next(
+                    p.get_payload(decode=True)
+                    for p in message.get_payload()
+                    if p.get_param("name", header="content-disposition") == "file"
+                )
+                seconds = silence.read_wav(audio).seconds
+                with owner._lock:
+                    owner.requests.append(seconds)
+                _, text = min(owner.references, key=lambda r: abs(r[0] - (seconds - 0.2)))
+                payload = json.dumps({"text": text}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(payload)))
+                self.send_header("X-Upstream-Seconds", "0.05")
+                self.end_headers()
+                self.wfile.write(payload)
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server.daemon_threads = True
+        self.url = f"http://127.0.0.1:{self._server.server_address[1]}"
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self._server.shutdown()
+        self._server.server_close()
+
+
+def seconds_of(utterance):
+    return len(testclips.render(utterance)) / testclips.RATE
+
+
+def text_of(utterance):
+    return " ".join(part[1] for part in utterance.parts)
+
+
+class TestclipsTest(unittest.TestCase):
+    def test_assemble_places_each_render_after_lead_and_gap(self):
+        first, second = testclips.SETS["en_short"][:2]
+        samples, truths = testclips.assemble([first, second])
+        rate = testclips.RATE
+        r1, r2 = testclips.render(first), testclips.render(second)
+        self.assertEqual([t.id for t in truths], [first.id, second.id])
+        self.assertAlmostEqual(truths[0].start, 1.0)
+        self.assertAlmostEqual(truths[0].end, 1.0 + len(r1) / rate)
+        self.assertAlmostEqual(truths[1].start, 1.0 + len(r1) / rate + 4.0)
+        self.assertAlmostEqual(truths[1].end, truths[1].start + len(r2) / rate)
+        for truth, render in zip(truths, (r1, r2)):
+            self.assertTrue(np.array_equal(samples[round(truth.start * rate) : round(truth.end * rate)], render))
+        self.assertFalse(samples[:rate].any())
+        self.assertEqual(samples.dtype, np.float32)
+        self.assertEqual((truths[0].lang, truths[0].short, truths[0].text), ("en", True, text_of(first)))
+
+    def test_renders_are_trimmed(self):
+        render = testclips.render(testclips.SETS["en"][0])
+        self.assertGreater(abs(render[0]), 0.002)
+        self.assertGreater(abs(render[-1]), 0.002)
+
+    def test_sets_meet_the_plan_sizes(self):
+        sets = testclips.SETS
+        for name in ("en", "he"):
+            self.assertGreaterEqual(len(sets[name]), 12)
+            self.assertGreaterEqual(len(sets[f"{name}_short"]), 6)
+            self.assertEqual([u for u in sets[name] if u.short], sets[f"{name}_short"])
+        ids = [u.id for u in sets["en"] + sets["he"] + sets["resume"] + sets["long30"]]
+        self.assertEqual(len(ids), len(set(ids)))
+        for utterance in sets["en_short"] + sets["he_short"]:
+            self.assertLessEqual(seconds_of(utterance), 1.2, utterance.id)
+        for utterance in sets["resume"]:
+            gap = utterance.parts[0][2]
+            self.assertTrue(1.2 <= gap <= 2.5, utterance.id)
+            self.assertGreaterEqual(len(utterance.parts), 2)
+        (long30,) = sets["long30"]
+        self.assertGreaterEqual(seconds_of(long30), 30.0)
+        self.assertEqual(len(long30.parts), 1)
+
+    def test_select_takes_first_n_and_default_leaves_out_long30(self):
+        self.assertEqual(testclips.select("en_short:2"), testclips.SETS["en_short"][:2])
+        long30 = testclips.SETS["long30"][0]
+        self.assertNotIn(long30, testclips.select(None))
+        self.assertIn(testclips.SETS["resume"][0], testclips.select(None))
+        self.assertIn(long30, testclips.select("all"))
+        with self.assertRaises(ValueError):
+            testclips.select("nope")
+
+
+class WerTest(unittest.TestCase):
+    def test_normalizer_drops_niqqud_case_and_punctuation(self):
+        self.assertEqual(stt_compare.wer("שָׁלוֹם, World!", "שלום world"), 0)
+
+    def test_counts_substitutions_insertions_and_deletions(self):
+        self.assertEqual(stt_compare.wer_counts("a b c d", "a x c"), (1, 0, 1))
+        self.assertEqual(stt_compare.wer_counts("a b", "a b c d"), (0, 2, 0))
+        self.assertEqual(stt_compare.wer_counts("a b c", ""), (0, 0, 3))
+        self.assertEqual(stt_compare.wer("a b c d", "a x c"), 0.5)
+
+
+class PipelineCliTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.vad_model = os.environ["VOXTYPE_GEMINI_VAD_MODEL"]
+        cls.pair = testclips.SETS["en_short"][:2]
+        lengths = [seconds_of(u) for u in cls.pair]
+        assert abs(lengths[0] - lengths[1]) >= 0.5, lengths
+        cls.references = [(n, text_of(u)) for n, u in zip(lengths, cls.pair)]
+        cls.n_words = sum(len(text.split()) for _, text in cls.references)
+
+    def setUp(self):
+        self.server = StubAdapter(self.references)
+        self.addCleanup(self.server.close)
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.json_path = os.path.join(self.tmp, "out.json")
+
+    def run_cli(self, *extra):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            stt_compare.main(
+                ["--pipeline", "--no-pacing", "--url", self.server.url, "--vad-model", self.vad_model, "--json", self.json_path, *extra]
+            )
+        with open(self.json_path, encoding="utf-8") as f:
+            return out.getvalue(), json.load(f)
+
+    def assert_perfect_wer(self, result):
+        for kind in ("raw", "clean"):
+            overall = result["wer"][kind]["overall"]
+            self.assertEqual(overall["wer"], 0)
+            self.assertEqual((overall["ins"], overall["del"], overall["sub"]), (0, 0, 0))
+            self.assertEqual(overall["ref_words"], self.n_words)
+
+    def test_pipeline_reports_records_stages_and_wer(self):
+        out, result = self.run_cli("--clips", "en_short:2", "--markdown")
+        records = result["records"]
+        self.assertEqual(len(records), 2)
+        for record, utterance in zip(records, self.pair):
+            self.assertEqual(record["truths"], [utterance.id])
+            self.assertEqual(record["raw"], text_of(utterance))
+            self.assertEqual(record["clean"], phrases.clean_text(record["raw"], phrases.DEFAULT_FILLERS))
+            self.assertEqual(record["outcome"], "ok")
+        stages = result["stages"]
+        self.assertEqual(
+            list(stages),
+            ["vad", "hold", "hold_short", "request", "upstream", "overhead", "local", "wait", "type", "start_clip", "end_clip", "hangover", "e2e"],
+        )
+        for name, row in stages.items():
+            self.assertEqual(row["n"], 0 if name == "local" else 2, name)
+            self.assertEqual(set(row), {"n", "median", "p90"})
+        self.assertAlmostEqual(stages["upstream"]["median"], 0.05)
+        self.assertGreaterEqual(stages["hold"]["median"], 0.0)
+        self.assertGreater(stages["hangover"]["median"], 0.0)
+        self.assertEqual(result["counts"], {"submitted": 2, "reported": 2, "cancelled": 0, "local": 0, "empty": 0, "failed": 0})
+        self.assert_perfect_wer(result)
+        self.assertEqual(result["wer"]["raw"]["short"]["n"], 2)
+        self.assertEqual(result["wer"]["raw"]["long"]["n"], 0)
+        self.assertEqual(result["wer"]["raw"]["en"]["n"], 2)
+        lines = out.splitlines()
+        self.assertEqual(lines[0], "| stage | n | median (s) | p90 (s) |")
+        self.assertTrue(any(line.startswith("| hold (short) | 2 |") for line in lines))
+        self.assertTrue(any(line.startswith("| wer set |") for line in lines))
+        self.assertTrue(any(line.startswith("| submitted | reported | cancelled |") for line in lines))
+        self.assertEqual(len(self.server.requests), 2)
+
+    def test_paced_stream_reads_at_capture_speed(self):
+        stream = stt_compare.PacedStream(io.BytesIO(b"\0" * 3200))  # 0.1 s of 16 kHz PCM
+        began = time.monotonic()
+        while stream.read(640):
+            pass
+        self.assertGreaterEqual(time.monotonic() - began, 0.08)
+
+    def test_stop_tap_runs_one_session_per_utterance(self):
+        _, result = self.run_cli("--stop-tap", "--clips", "en_short:2")
+        self.assertEqual(result["mode"], "stop-tap")
+        self.assertEqual(len(result["records"]), 2)
+        self.assertEqual(list(result["stages"]), ["request", "upstream", "overhead", "wait", "type", "e2e"])
+        for name, row in result["stages"].items():
+            self.assertEqual(row["n"], 2, name)
+        self.assertGreater(result["stages"]["e2e"]["median"], 0.3)
+        self.assert_perfect_wer(result)
+
+    def test_whole_posts_each_utterance_unsplit(self):
+        _, result = self.run_cli("--whole", "--clips", "en_short:2")
+        self.assertEqual(result["mode"], "whole")
+        self.assertEqual([r["id"] for r in result["records"]], [u.id for u in self.pair])
+        for seconds, expected in zip(sorted(self.server.requests), sorted(n for n, _ in self.references)):
+            self.assertAlmostEqual(seconds, expected, places=2)
+        self.assertNotIn("stages", result)
+        self.assert_perfect_wer(result)
+
+    def test_repeat_runs_the_whole_pass_again(self):
+        _, result = self.run_cli("--clips", "en_short:2", "--repeat", "2")
+        self.assertEqual(len(result["records"]), 4)
+        self.assertEqual(result["counts"]["submitted"], 4)
+        self.assertEqual(result["stages"]["request"]["n"], 4)
+
+    def test_write_clips_short_only_writes_wavs_and_refs(self):
+        target = os.path.join(self.tmp, "clips")
+        with contextlib.redirect_stdout(io.StringIO()):
+            stt_compare.main(["--write-clips", target, "--short-only"])
+        shorts = [u for u in testclips.select(None) if u.short]
+        self.assertEqual(sorted(os.listdir(target)), sorted([f"{u.id}.wav" for u in shorts] + ["refs.json"]))
+        for u in shorts:
+            with open(os.path.join(target, f"{u.id}.wav"), "rb") as f:
+                wav = silence.read_wav(f.read())
+            self.assertEqual((wav.rate, wav.channels), (16000, 1))
+        with open(os.path.join(target, "refs.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f), {u.id: text_of(u) for u in shorts})
+
+    def test_pipeline_needs_neither_dir_nor_key(self):
+        env = {k: v for k, v in os.environ.items() if k != "VOXTYPE_GEMINI_KEY_FILE"}
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(stt_compare, "pipeline_main") as pipeline_main,
+        ):
+            stt_compare.main(["--pipeline", "--url", "http://127.0.0.1:1"])
+        pipeline_main.assert_called_once()
+
+    def test_pipeline_requires_url(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as ctx:
+            stt_compare.main(["--pipeline"])
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertIn("--url", err.getvalue())
 
 
 if __name__ == "__main__":

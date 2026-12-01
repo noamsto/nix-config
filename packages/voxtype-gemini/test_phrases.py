@@ -17,8 +17,11 @@ from phrases import VAD_RATE, Merger, OrderedEmitter, PhrasePipeline, Segment
 WAIT = 10  # bound on every synchronisation wait, so a bug fails instead of hanging
 
 
-def seg(start, seconds, value=0.5):
-    return Segment(start, np.full(round(seconds * VAD_RATE), value, dtype=np.float32))
+def seg(start, seconds, value=0.5, cut=None):
+    samples = np.full(round(seconds * VAD_RATE), value, dtype=np.float32)
+    if cut is None:
+        return Segment(start, samples)
+    return Segment(start, samples, cut=cut)
 
 
 def tagged(tag, seconds=2.0):
@@ -55,7 +58,7 @@ class Recorder:
         self.segments = []
         self.closed = False
 
-    def submit(self, segment):
+    def submit(self, segment, release=None):
         self.segments.append(segment)
         return len(self.segments) - 1
 
@@ -128,6 +131,23 @@ class MergerTest(unittest.TestCase):
         m.feed(s)
         self.assertEqual(m.flush(), [s])
         self.assertEqual(m.flush(), [])
+
+
+class MergerCutTest(unittest.TestCase):
+    def test_merged_segment_carries_incoming_cut(self):
+        m = Merger()
+        a = seg(1.0, 0.5, value=0.1, cut=2.4)
+        b = seg(1.8, 1.25, value=0.2, cut=3.9)
+        self.assertEqual(m.feed(a), [])
+        (merged,) = m.feed(b)
+        self.assertEqual(merged.cut, 3.9)
+
+    def test_unmerged_long_segment_is_same_object_with_its_cut(self):
+        m = Merger()
+        s = seg(0.0, 2.0, cut=2.9)
+        (out,) = m.feed(s)
+        self.assertIs(out, s)
+        self.assertEqual(out.cut, 2.9)
 
 
 class OrderedEmitterTest(unittest.TestCase):
@@ -280,8 +300,8 @@ class PipelineTest(EmitCase):
                 self.all_submitted = threading.Event()
                 self.closing = threading.Event()
 
-            def submit(self, segment):
-                seq = super().submit(segment)
+            def submit(self, segment, release=None):
+                seq = super().submit(segment, release)
                 self.count += 1
                 if self.count == len(segment_chunks):
                     self.all_submitted.set()
@@ -492,9 +512,9 @@ class RunTest(unittest.TestCase):
         submitted_at = []
 
         class Watch(Recorder):
-            def submit(self, segment):
+            def submit(self, segment, release=None):
                 submitted_at.append(vad.chunk)
-                return super().submit(segment)
+                return super().submit(segment, release)
 
         recorder = Watch()
         phrases.run(FakeStream(bytes(round(3.6 * VAD_RATE) * 2)), vad, Merger(), recorder)
@@ -554,6 +574,49 @@ class RunTest(unittest.TestCase):
         self.assertEqual(segments, [short])
 
 
+class RunRecordTest(unittest.TestCase):
+    KEYS = frozenset({
+        "seq", "seconds", "start", "end", "cut", "release", "request_s",
+        "upstream_s", "source", "order_wait_s", "type_s", "outcome",
+    })  # fmt: skip
+
+    def record_for(self, transcribe):
+        records = []
+        emitted = []
+        pipeline = PhrasePipeline(transcribe, emitted.append, workers=1, report=records.append)
+        vad = RunTest.ScriptedVad({20: [seg(0.0, 0.5, cut=1.4)]})
+        stream = FakeStream(bytes(round(4.0 * VAD_RATE) * 2))
+        phrases.run(stream, vad, Merger(), pipeline)
+        self.assertEqual(len(records), 1, records)
+        return records[0], emitted
+
+    def test_ok_record_has_timings_and_hold_arithmetic(self):
+        rec, emitted = self.record_for(lambda samples, prompt: phrases.Transcript("x", "gemini", 0.1))
+        self.assertEqual(emitted, ["x"])
+        self.assertEqual(set(rec), self.KEYS)
+        held = 3.0 - (rec["cut"] - rec["end"])
+        self.assertLessEqual(abs((rec["release"] - rec["cut"]) - held), 0.032)
+        self.assertEqual(rec["source"], "gemini")
+        self.assertEqual(rec["upstream_s"], 0.1)
+        self.assertEqual(rec["outcome"], "ok")
+        self.assertIsNotNone(rec["type_s"])
+
+    def test_empty_transcript_record(self):
+        rec, emitted = self.record_for(lambda samples, prompt: "")
+        self.assertEqual(emitted, [])
+        self.assertEqual(rec["outcome"], "empty")
+        self.assertIsNone(rec["type_s"])
+
+    def test_failed_transcript_record(self):
+        def transcribe(samples, prompt):
+            raise RuntimeError("boom")
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            rec, emitted = self.record_for(transcribe)
+        self.assertEqual(emitted, [])
+        self.assertEqual(rec["outcome"], "failed")
+
+
 class RealVadPhrasesTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -591,6 +654,22 @@ class RealVadPhrasesTest(unittest.TestCase):
         )
         self.assertEqual(n, len(recorder.segments))
         return recorder.segments
+
+    def test_cut_lies_between_pause_and_consumed_time(self):
+        sig = self.signal(0.5, self.a, 1.3, self.b, 1.5)
+        vad = phrases.StreamingVad(self.model)
+        chunk = 512
+        checked = 0
+        for i in range(0, len(sig), chunk):
+            consumed = min(i + chunk, len(sig)) / VAD_RATE
+            for s in vad.accept(sig[i : i + chunk]):
+                self.assertLessEqual(s.end + 0.5, s.cut)
+                self.assertLessEqual(s.cut, consumed)
+                checked += 1
+        for s in vad.flush():
+            self.assertLessEqual(s.cut, len(sig) / VAD_RATE)
+            checked += 1
+        self.assertGreaterEqual(checked, 2)
 
     def test_pause_longer_than_threshold_splits(self):
         sig = self.signal(0.5, self.a, 1.3, self.b, 1.5)

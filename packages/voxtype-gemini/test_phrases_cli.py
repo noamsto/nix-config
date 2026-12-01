@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import socket
 import stat
@@ -127,6 +128,17 @@ class AdapterClientTest(unittest.TestCase):
         with self.assertRaises(OSError):
             phrases.adapter_transcribe(self.server.url, SAMPLES, None)
         self.assertEqual(len(self.server.requests), 1)
+
+    def test_upstream_seconds_header_is_reported(self):
+        self.server.behave = lambda i, f: (200, {"text": "hi"}, {"X-Upstream-Seconds": "0.250"})
+        text = phrases.adapter_transcribe(self.server.url, SAMPLES, None)
+        self.assertEqual(text, "hi")
+        self.assertEqual(text.upstream_s, 0.25)
+        self.assertEqual(text.source, "gemini")
+
+    def test_missing_upstream_seconds_header_is_none(self):
+        text = phrases.adapter_transcribe(self.server.url, SAMPLES, None)
+        self.assertIsNone(text.upstream_s)
 
 
 class FallbackTest(unittest.TestCase):
@@ -411,6 +423,12 @@ class EndToEndTest(unittest.TestCase):
         for text in replies:
             self.assertNotIn(text, err)
         self.assertNotIn("first", err)
+        lines = [
+            line
+            for line in err.splitlines()
+            if re.match(r"^voxtype-gemini-phrases: phrase seq=\d+ .* outcome=ok$", line)
+        ]
+        self.assertEqual(len(lines), 2, err)
         for req in self.server.requests:
             wav = silence.read_wav(req["file"][1])
             self.assertEqual((wav.rate, wav.channels), (16000, 1))

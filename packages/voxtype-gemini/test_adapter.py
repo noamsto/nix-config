@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -128,6 +129,12 @@ class AdapterTest(unittest.TestCase):
                 return response.status, response.read()
         except urllib.error.HTTPError as err:
             return err.code, err.read()
+
+    def post_with_headers(self, url, fields):
+        body, ctype = multipart(fields)
+        request = urllib.request.Request(url, data=body, headers={"Content-Type": ctype}, method="POST")
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.status, response.read(), response.headers
 
     def audio_fields(self):
         return [
@@ -352,6 +359,25 @@ class AdapterTest(unittest.TestCase):
             self.assertEqual(fake.requests, [])
         self.assertIn("(no speech)", self.stderr.getvalue())
 
+    def test_reply_carries_upstream_seconds_header_and_log_fields(self):
+        fake = FakeGemini(delay=0.2)
+        url = self.start(fake)
+        status, _, headers = self.post_with_headers(url, self.audio_fields())
+        self.assertEqual(status, 200)
+        self.assertGreaterEqual(float(headers["X-Upstream-Seconds"]), 0.2)
+        self.assertRegex(self.stderr.getvalue(), r"upstream=\d+\.\d\ds bytes=\d+")
+
+    def test_no_speech_reply_has_no_upstream_header_or_fields(self):
+        data = testclips.to_wav_bytes(np.zeros(testclips.RATE * 2, dtype=np.float32), testclips.RATE)
+        fake = FakeGemini()
+        url = self.trimmed(fake)
+        status, body, headers = self.post_with_headers(url, self.wav_fields(data))
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"text": ""})
+        self.assertIsNone(headers["X-Upstream-Seconds"])
+        self.assertRegex(self.stderr.getvalue(), r"\(no speech\)\n")
+        self.assertNotIn("upstream=", self.stderr.getvalue())
+
     def test_trim_off_sends_clip_untouched_and_logs_duration(self):
         data = testclips.to_wav_bytes(np.zeros(testclips.RATE * 2, dtype=np.float32), testclips.RATE)
         fake = FakeGemini()
@@ -362,7 +388,10 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(len(fake.requests), 1)
         (part,) = fake.requests[0][2]["input"]
         self.assertEqual(base64.b64decode(part["data"]), data)
-        self.assertIn("voxtype-gemini: audio in=2.00s untrimmed\n", self.stderr.getvalue())
+        self.assertRegex(
+            self.stderr.getvalue(),
+            r"voxtype-gemini: audio in=2\.00s untrimmed upstream=\d+\.\d\ds bytes=\d+\n",
+        )
         self.assertNotIn("(no speech)", self.stderr.getvalue())
 
     def test_untrimmed_result_reports_full_duration_sent(self):
@@ -412,10 +441,13 @@ class AdapterTest(unittest.TestCase):
         status, _ = self.post(url, self.wav_fields(data, ("prompt", None, None, prompt.encode())))
         self.assertEqual(status, 200)
         logged = self.stderr.getvalue()
-        self.assertIn(
-            f"voxtype-gemini: audio in={expected.seconds_in:.2f}s sent={expected.seconds_sent:.2f}s\n",
+        self.assertRegex(
             logged,
+            re.escape(f"voxtype-gemini: audio in={expected.seconds_in:.2f}s sent={expected.seconds_sent:.2f}s")
+            + r" upstream=\d+\.\d\ds bytes=\d+\n",
         )
+        self.assertIn("upstream=", logged)
+        self.assertIn("bytes=", logged)
         for secret in ("secret transcript words", "confidential", "earlier sentence", FAKE_KEY):
             self.assertNotIn(secret, logged)
 
@@ -428,7 +460,10 @@ class AdapterTest(unittest.TestCase):
         (part,) = body["input"]
         self.assertEqual(base64.b64decode(part["data"]), AUDIO)
         self.assertEqual(part["mime_type"], "audio/wav")
-        self.assertIn("voxtype-gemini: audio unprocessed\n", self.stderr.getvalue())
+        self.assertRegex(
+            self.stderr.getvalue(),
+            r"voxtype-gemini: audio unprocessed upstream=\d+\.\d\ds bytes=\d+\n",
+        )
 
     def test_wav_cut_mid_sample_is_trimmed_not_dropped(self):
         data = self.clip()[:-1]
@@ -449,7 +484,10 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(status, 200)
         ((_, _, body),) = fake.requests
         self.assertEqual(base64.b64decode(body["input"][0]["data"]), bytes(data))
-        self.assertIn("voxtype-gemini: audio unprocessed\n", self.stderr.getvalue())
+        self.assertRegex(
+            self.stderr.getvalue(),
+            r"voxtype-gemini: audio unprocessed upstream=\d+\.\d\ds bytes=\d+\n",
+        )
 
     def test_nested_multipart_prompt_part_is_ignored(self):
         fake = FakeGemini()
@@ -475,7 +513,10 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(status, 200)
         ((_, _, body),) = fake.requests
         self.assertEqual(base64.b64decode(body["input"][0]["data"]), data)
-        self.assertIn("voxtype-gemini: audio unprocessed\n", self.stderr.getvalue())
+        self.assertRegex(
+            self.stderr.getvalue(),
+            r"voxtype-gemini: audio unprocessed upstream=\d+\.\d\ds bytes=\d+\n",
+        )
 
     def test_prompt_rare_words_extend_vocabulary(self):
         fake = FakeGemini()
