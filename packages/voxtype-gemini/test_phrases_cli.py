@@ -295,6 +295,14 @@ class CliArgsTest(unittest.TestCase):
         self.assertIsNone(args.local_model_dir)
         self.assertFalse(args.no_context)
 
+    def test_pre_roll_defaults_to_zero_and_reads_environment(self):
+        base = {"VOXTYPE_GEMINI_VAD_MODEL": "m"}
+        self.assertEqual(phrases.parse_args(["--url", "http://x"], base).pre_roll, 0.0)
+        env = {**base, "VOXTYPE_GEMINI_PHRASE_PRE_ROLL_SECS": "0.4"}
+        self.assertEqual(phrases.parse_args(["--url", "http://x"], env).pre_roll, 0.4)
+        args = phrases.parse_args(["--url", "http://x", "--pre-roll", "0.2"], env)
+        self.assertEqual(args.pre_roll, 0.2)
+
 
 def vad_env():
     return {"VOXTYPE_GEMINI_VAD_MODEL": os.environ["VOXTYPE_GEMINI_VAD_MODEL"]}

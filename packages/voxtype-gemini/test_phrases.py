@@ -655,6 +655,37 @@ class RealVadPhrasesTest(unittest.TestCase):
         self.assertEqual(n, len(recorder.segments))
         return recorder.segments
 
+    def stream_segments(self, signal, chunk=512, **kwargs):
+        vad = phrases.StreamingVad(self.model, **kwargs)
+        out = []
+        for i in range(0, len(signal), chunk):
+            out += vad.accept(signal[i : i + chunk])
+        return out + vad.flush()
+
+    def assert_samples_from_stream(self, seg, signal):
+        begin = round(seg.start * VAD_RATE)
+        np.testing.assert_array_equal(seg.samples, signal[begin : begin + len(seg.samples)])
+
+    def test_pre_roll_moves_start_before_the_onset_and_keeps_stream_samples(self):
+        sig = self.signal(1.0, self.a, 1.5)
+        onset = 1.0 + np.flatnonzero(np.abs(self.a) > 0.002)[0] / VAD_RATE
+        (seg,) = self.stream_segments(sig, pre_roll_s=0.3)
+        self.assertLessEqual(seg.start, onset - 0.25)
+        self.assert_samples_from_stream(seg, sig)
+
+    def test_pre_roll_clamps_at_stream_start(self):
+        sig = self.signal(0.1, self.a, 1.5)
+        (seg,) = self.stream_segments(sig, pre_roll_s=0.3)
+        self.assertGreaterEqual(seg.start, 0.0)
+        self.assert_samples_from_stream(seg, sig)
+
+    def test_default_pre_roll_is_zero(self):
+        sig = self.signal(1.0, self.a, 1.5)
+        (default,) = self.stream_segments(sig)
+        (zero,) = self.stream_segments(sig, pre_roll_s=0.0)
+        self.assertEqual(default.start, zero.start)
+        np.testing.assert_array_equal(default.samples, zero.samples)
+
     def test_cut_lies_between_pause_and_consumed_time(self):
         sig = self.signal(0.5, self.a, 1.3, self.b, 1.5)
         vad = phrases.StreamingVad(self.model)

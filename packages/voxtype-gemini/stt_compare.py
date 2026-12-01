@@ -125,7 +125,7 @@ def split_phrases(wav, args):
     collector = PhraseCollector()
     phrases.run(
         io.BytesIO(pcm),
-        phrases.StreamingVad(args.vad_model, pause_s=args.pause),
+        phrases.StreamingVad(args.vad_model, pause_s=args.pause, pre_roll_s=args.pre_roll),
         phrases.Merger(min_s=args.min_phrase, hold_s=args.hold),
         collector,
     )
@@ -396,7 +396,7 @@ def run_session(args, samples, stop_after_s=None):
         stream = StopAfter(stream, stop_after_s, stop)
     submitted = phrases.run(
         stream,
-        phrases.StreamingVad(args.vad_model, pause_s=args.pause),
+        phrases.StreamingVad(args.vad_model, pause_s=args.pause, pre_roll_s=args.pre_roll),
         phrases.Merger(min_s=args.min_phrase, hold_s=args.hold),
         pipeline,
         stop=stop,
@@ -606,6 +606,7 @@ def main(argv=None):
     parser.add_argument("--pause", type=float, default=float(env("VOXTYPE_GEMINI_PHRASE_PAUSE_SECS", 0.9)))
     parser.add_argument("--min-phrase", type=float, default=float(env("VOXTYPE_GEMINI_PHRASE_MIN_SECS", 1.5)))
     parser.add_argument("--hold", type=float, default=3.0)
+    parser.add_argument("--pre-roll", type=float, default=float(env("VOXTYPE_GEMINI_PHRASE_PRE_ROLL_SECS", 0.0)))
     parser.add_argument("--max-silence-ms", type=int, default=int(env("VOXTYPE_GEMINI_SILENCE_MAX_MS", 300)))
     parser.add_argument("--pad-ms", type=int, default=int(env("VOXTYPE_GEMINI_SILENCE_PAD_MS", 200)))
     parser.add_argument("--markdown", action="store_true", help="--segment and --pipeline: emit Markdown tables")

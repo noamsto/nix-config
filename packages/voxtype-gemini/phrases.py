@@ -48,7 +48,7 @@ class Segment:
 class StreamingVad:
     """Silero VAD over a live stream; cuts only at pauses of at least pause_s."""
 
-    def __init__(self, model_path, pause_s=0.9, threshold=0.5, max_speech_s=25.0):
+    def __init__(self, model_path, pause_s=0.9, threshold=0.5, max_speech_s=25.0, pre_roll_s=0.0):
         config = sherpa_onnx.VadModelConfig()
         config.silero_vad.model = model_path
         config.silero_vad.threshold = threshold
@@ -59,6 +59,10 @@ class StreamingVad:
         self._detector = sherpa_onnx.VoiceActivityDetector(config, 60)
         self._pending = np.zeros(0, dtype=np.float32)
         self._consumed = 0
+        self._pre_roll = round(pre_roll_s * VAD_RATE)
+        self._history_max = round((max_speech_s + pause_s + pre_roll_s + 1.0) * VAD_RATE)
+        self._history = np.zeros(0, dtype=np.float32)
+        self._history_start = 0  # stream sample index of _history[0]
 
     @property
     def speaking(self):
@@ -66,6 +70,11 @@ class StreamingVad:
 
     def accept(self, samples):
         self._consumed += len(samples)
+        if self._pre_roll:
+            self._history = np.concatenate([self._history, samples])
+            dropped = max(0, len(self._history) - self._history_max)
+            self._history = self._history[dropped:]
+            self._history_start += dropped
         buf = np.concatenate([self._pending, samples])
         usable = len(buf) - len(buf) % VAD_WINDOW
         for i in range(0, usable, VAD_WINDOW):
@@ -87,13 +96,14 @@ class StreamingVad:
         out = []
         while not self._detector.empty():
             seg = self._detector.front
-            out.append(
-                Segment(
-                    seg.start / VAD_RATE,
-                    np.asarray(seg.samples, dtype=np.float32),
-                    self._consumed / VAD_RATE,
-                )
-            )
+            samples = np.asarray(seg.samples, dtype=np.float32)
+            start = seg.start
+            if self._pre_roll:
+                begin = max(self._history_start, start - self._pre_roll)
+                head = self._history[begin - self._history_start : start - self._history_start]
+                samples = np.concatenate([head, samples])
+                start = begin
+            out.append(Segment(start / VAD_RATE, samples, self._consumed / VAD_RATE))
             self._detector.pop()
         return out
 
@@ -481,6 +491,11 @@ def parse_args(argv, environ):
         default=float(environ.get("VOXTYPE_GEMINI_PHRASE_MIN_SECS", 1.5)),
     )
     p.add_argument("--hold", type=float, default=3.0)
+    p.add_argument(
+        "--pre-roll",
+        type=float,
+        default=float(environ.get("VOXTYPE_GEMINI_PHRASE_PRE_ROLL_SECS", 0.0)),
+    )
     p.add_argument("--no-context", action="store_true")
     p.add_argument("--device", default="plug:default")
     p.add_argument("--vad-model", default=environ.get("VOXTYPE_GEMINI_VAD_MODEL"))
@@ -492,6 +507,8 @@ def parse_args(argv, environ):
     args = p.parse_args(argv)
     if not args.vad_model:
         p.error("--vad-model (or VOXTYPE_GEMINI_VAD_MODEL) is required")
+    if args.pre_roll < 0:
+        p.error("--pre-roll must be non-negative")
     return args
 
 
@@ -575,7 +592,12 @@ def main(argv=None, environ=None):
         context=not args.no_context,
         report=log_record,
     )
-    vad = StreamingVad(args.vad_model, pause_s=args.pause, threshold=args.vad_threshold)
+    vad = StreamingVad(
+        args.vad_model,
+        pause_s=args.pause,
+        threshold=args.vad_threshold,
+        pre_roll_s=args.pre_roll,
+    )
     merger = Merger(min_s=args.min_phrase, hold_s=args.hold)
 
     stop = threading.Event()

@@ -444,6 +444,11 @@ class PipelineCliTest(unittest.TestCase):
         self.assertEqual(result["counts"]["submitted"], 4)
         self.assertEqual(result["stages"]["request"]["n"], 4)
 
+    def test_pre_roll_reaches_the_vad(self):
+        with mock.patch.object(phrases, "StreamingVad", wraps=phrases.StreamingVad) as vad:
+            self.run_cli("--clips", "en_short:2", "--pre-roll", "0.3")
+        self.assertEqual(vad.call_args.kwargs["pre_roll_s"], 0.3)
+
     def test_write_clips_short_only_writes_wavs_and_refs(self):
         target = os.path.join(self.tmp, "clips")
         with contextlib.redirect_stdout(io.StringIO()):
