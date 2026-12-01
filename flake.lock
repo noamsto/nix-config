@@ -345,11 +345,11 @@
         "treefmt-nix": "treefmt-nix"
       },
       "locked": {
-        "lastModified": 1796065097,
-        "narHash": "sha256-Miah1R657BSshMWTQXY001Mn4YbIjKa+Vh0iMrbGtV8=",
+        "lastModified": 1796109018,
+        "narHash": "sha256-L+FroXlnQphK9bmvWRJ9vkp7ruPCgsVObBPP2uf8f1I=",
         "owner": "noamsto",
         "repo": "dispatcher",
-        "rev": "5168e46ae5a53fbccf85cd7cfa116874a69a3370",
+        "rev": "c6d38f14365839e5126596340a0bee172c5f002e",
         "type": "github"
       },
       "original": {
@@ -995,11 +995,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796036143,
-        "narHash": "sha256-lO/IP7WaYxDGBPQGnbMfmzuUhl5oITuOHNlsHlrDZQE=",
+        "lastModified": 1796103288,
+        "narHash": "sha256-gFVffdDPilN+dt4tRCil9udKzn/XX37l/YZ+MhGteX4=",
         "owner": "noamsto",
         "repo": "forged",
-        "rev": "688f8f5d5155faa47090e7a16980ebbee6dd8264",
+        "rev": "db67d4d506b2d9eeef04a51649cd60cc5111e8b7",
         "type": "github"
       },
       "original": {
@@ -2445,11 +2445,11 @@
         "treefmt-nix": "treefmt-nix_7"
       },
       "locked": {
-        "lastModified": 1796065054,
-        "narHash": "sha256-VhgBMH+gHmYMX7sq+rXbMs77w4K3lhiMRKoJHCa7Vmk=",
+        "lastModified": 1796071195,
+        "narHash": "sha256-N2mcZwfvF3LSpZeFwvjwOh+d5YsGaBQaJJw93Z9yiIo=",
         "owner": "noamsto",
         "repo": "prdash",
-        "rev": "b73f5215e722ac3f7e7dfb790cfb6148b71b5dfa",
+        "rev": "f00f50ba794a15f99b429b0c338a8c9126e3577b",
         "type": "github"
       },
       "original": {
@@ -2815,11 +2815,11 @@
         "tmux-upstream": "tmux-upstream_2"
       },
       "locked": {
-        "lastModified": 1796105593,
-        "narHash": "sha256-UTm1bpjggdF6oxujA7MfQmZCaUhWJWUv/nNRnAb/xA0=",
+        "lastModified": 1796125776,
+        "narHash": "sha256-aMqWgYc3++lRRvwScW/yRmhyCAAm6f9amgApJ+rxGms=",
         "owner": "noamsto",
         "repo": "tmux-og",
-        "rev": "b52f6c9bbb64f0ea9e006323e19458c665d3dc8d",
+        "rev": "6fe682b63a7f1f10e48cca35ebecf3140a1bb705",
         "type": "github"
       },
       "original": {
@@ -3165,11 +3165,11 @@
         "nixpkgs": "nixpkgs_17"
       },
       "locked": {
-        "lastModified": 1795976119,
-        "narHash": "sha256-udG34G5D7L2OZLu1pxlTcCFdCVz0UFcuZ6rFvyWH6Vk=",
+        "lastModified": 1796036577,
+        "narHash": "sha256-rArBbaNxoLA1DA/02bS06Leas8I4oO299zrbX95HTRE=",
         "owner": "noamsto",
         "repo": "wtc",
-        "rev": "10a3457a09a6823d1f198fec866af59a61dcc420",
+        "rev": "d4cfd158a1dfefc16dd875e6311d1f190da06be6",
         "type": "github"
       },
       "original": {
