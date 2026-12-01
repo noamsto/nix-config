@@ -10,7 +10,7 @@
   gnused,
   silero-vad,
   voxtype-gemini,
-  # null, or {url, pauseSecs, minSecs}
+  # null, or {url, pauseSecs, minSecs, holdSecs, preRollSecs}
   geminiPhrases ? null,
 }: let
   asrModel = fetchzip {
@@ -34,6 +34,8 @@ in
         GEMINI_URL="${lib.optionalString (geminiPhrases != null) geminiPhrases.url}"
         PHRASE_PAUSE="${lib.optionalString (geminiPhrases != null) (toString geminiPhrases.pauseSecs)}"
         PHRASE_MIN="${lib.optionalString (geminiPhrases != null) (toString geminiPhrases.minSecs)}"
+        PHRASE_HOLD="${lib.optionalString (geminiPhrases != null) (toString geminiPhrases.holdSecs)}"
+        PHRASE_PRE_ROLL="${lib.optionalString (geminiPhrases != null) (toString geminiPhrases.preRollSecs)}"
       ''
       + builtins.readFile ./sherpa-dictate.sh;
 

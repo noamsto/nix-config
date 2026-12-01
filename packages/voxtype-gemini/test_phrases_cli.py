@@ -291,17 +291,18 @@ class CliArgsTest(unittest.TestCase):
         }
         args = phrases.parse_args(["--url", "http://x"], env)
         self.assertEqual((args.vad_model, args.pause, args.min_phrase), ("model.onnx", 1.1, 2.5))
-        self.assertEqual((args.hold, args.device, args.wtype), (3.0, "plug:default", "wtype"))
+        self.assertEqual((args.hold, args.device, args.wtype), (2.0, "plug:default", "wtype"))
+        self.assertEqual(phrases.parse_args(["--url", "http://x"], {**env, "VOXTYPE_GEMINI_PHRASE_HOLD_SECS": "2.5"}).hold, 2.5)
         self.assertIsNone(args.local_model_dir)
         self.assertFalse(args.no_context)
 
-    def test_pre_roll_defaults_to_zero_and_reads_environment(self):
+    def test_pre_roll_defaults_to_200ms_and_reads_environment(self):
         base = {"VOXTYPE_GEMINI_VAD_MODEL": "m"}
-        self.assertEqual(phrases.parse_args(["--url", "http://x"], base).pre_roll, 0.0)
+        self.assertEqual(phrases.parse_args(["--url", "http://x"], base).pre_roll, 0.2)
         env = {**base, "VOXTYPE_GEMINI_PHRASE_PRE_ROLL_SECS": "0.4"}
         self.assertEqual(phrases.parse_args(["--url", "http://x"], env).pre_roll, 0.4)
-        args = phrases.parse_args(["--url", "http://x", "--pre-roll", "0.2"], env)
-        self.assertEqual(args.pre_roll, 0.2)
+        args = phrases.parse_args(["--url", "http://x", "--pre-roll", "0.1"], env)
+        self.assertEqual(args.pre_roll, 0.1)
 
 
 def vad_env():

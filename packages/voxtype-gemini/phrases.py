@@ -49,7 +49,7 @@ class Segment:
 class StreamingVad:
     """Silero VAD over a live stream; cuts only at pauses of at least pause_s."""
 
-    def __init__(self, model_path, pause_s=0.9, threshold=0.5, max_speech_s=25.0, pre_roll_s=0.0):
+    def __init__(self, model_path, pause_s=0.9, threshold=0.5, max_speech_s=25.0, pre_roll_s=0.2):
         config = sherpa_onnx.VadModelConfig()
         config.silero_vad.model = model_path
         config.silero_vad.threshold = threshold
@@ -114,7 +114,7 @@ class StreamingVad:
 class Merger:
     """Holds segments shorter than min_s and prepends them to the next one."""
 
-    def __init__(self, min_s=1.5, hold_s=3.0, max_gap_s=0.5):
+    def __init__(self, min_s=1.5, hold_s=2.0, max_gap_s=0.5):
         self.min_s = min_s
         self.hold_s = hold_s
         self.max_gap_s = max_gap_s
@@ -496,11 +496,15 @@ def parse_args(argv, environ):
         type=float,
         default=float(environ.get("VOXTYPE_GEMINI_PHRASE_MIN_SECS", 1.5)),
     )
-    p.add_argument("--hold", type=float, default=3.0)
+    p.add_argument(
+        "--hold",
+        type=float,
+        default=float(environ.get("VOXTYPE_GEMINI_PHRASE_HOLD_SECS", 2.0)),
+    )
     p.add_argument(
         "--pre-roll",
         type=float,
-        default=float(environ.get("VOXTYPE_GEMINI_PHRASE_PRE_ROLL_SECS", 0.0)),
+        default=float(environ.get("VOXTYPE_GEMINI_PHRASE_PRE_ROLL_SECS", 0.2)),
     )
     p.add_argument("--no-context", action="store_true")
     p.add_argument("--device", default="plug:default")
@@ -513,6 +517,8 @@ def parse_args(argv, environ):
     args = p.parse_args(argv)
     if not args.vad_model:
         p.error("--vad-model (or VOXTYPE_GEMINI_VAD_MODEL) is required")
+    if args.hold < 0:
+        p.error("--hold must be non-negative")
     if args.pre_roll < 0:
         p.error("--pre-roll must be non-negative")
     return args

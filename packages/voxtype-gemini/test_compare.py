@@ -420,7 +420,7 @@ class PipelineCliTest(unittest.TestCase):
         self.assertGreaterEqual(time.monotonic() - began, 0.08)
 
     def test_stop_tap_runs_one_session_per_utterance(self):
-        _, result = self.run_cli("--stop-tap", "--clips", "en_short:2")
+        _, result = self.run_cli("--stop-tap", "--clips", "en_short:2", "--pre-roll", "0")  # the stub matches replies by audio length
         self.assertEqual(result["mode"], "stop-tap")
         self.assertEqual(len(result["records"]), 2)
         self.assertEqual(list(result["stages"]), ["request", "upstream", "overhead", "wait", "type", "e2e"])

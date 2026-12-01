@@ -533,8 +533,8 @@ class RunTest(unittest.TestCase):
         recorder = Watch()
         phrases.run(FakeStream(bytes(round(3.6 * VAD_RATE) * 2)), vad, Merger(), recorder)
         self.assertEqual(recorder.segments, [short])
-        # 512-sample chunks of 0.032 s: the clock first reaches end 0.5 + hold 3.0 at chunk 110
-        self.assertEqual(submitted_at, [110])
+        # 512-sample chunks of 0.032 s: the clock first reaches end 0.5 + hold 2.0 = 2.5 s at chunk 79
+        self.assertEqual(submitted_at, [79])
 
     def test_tick_waits_while_speech_is_in_progress(self):
         short = seg(0.0, 0.5)
@@ -608,7 +608,7 @@ class RunRecordTest(unittest.TestCase):
         rec, emitted = self.record_for(lambda samples, prompt: phrases.Transcript("x", "gemini", 0.1))
         self.assertEqual(emitted, ["x"])
         self.assertEqual(set(rec), self.KEYS)
-        held = 3.0 - (rec["cut"] - rec["end"])
+        held = Merger().hold_s - (rec["cut"] - rec["end"])
         self.assertLessEqual(abs((rec["release"] - rec["cut"]) - held), 0.032)
         self.assertEqual(rec["source"], "gemini")
         self.assertEqual(rec["upstream_s"], 0.1)
@@ -698,12 +698,11 @@ class RealVadPhrasesTest(unittest.TestCase):
         self.assertGreaterEqual(seg.start, 0.0)
         self.assert_samples_from_stream(seg, sig)
 
-    def test_default_pre_roll_is_zero(self):
+    def test_default_pre_roll_is_200ms(self):
         sig = self.signal(1.0, self.a, 1.5)
         (default,) = self.stream_segments(sig)
         (zero,) = self.stream_segments(sig, pre_roll_s=0.0)
-        self.assertEqual(default.start, zero.start)
-        np.testing.assert_array_equal(default.samples, zero.samples)
+        self.assertAlmostEqual(zero.start - default.start, 0.2, delta=0.01)
 
     def test_cut_lies_between_pause_and_consumed_time(self):
         sig = self.signal(0.5, self.a, 1.3, self.b, 1.5)
@@ -723,7 +722,8 @@ class RealVadPhrasesTest(unittest.TestCase):
 
     def test_pause_longer_than_threshold_splits(self):
         sig = self.signal(0.5, self.a, 1.3, self.b, 1.5)
-        first, second = self.merged_segments(sig)
+        vad = phrases.StreamingVad(self.model, pre_roll_s=0.0)
+        first, second = self.merged_segments(sig, vad=vad)
         self.assertAlmostEqual(first.start, 0.5, delta=0.15)
         self.assertAlmostEqual(second.start, 0.5 + len(self.a) / VAD_RATE + 1.3, delta=0.15)
         self.assertAlmostEqual(first.seconds, len(self.a) / VAD_RATE, delta=0.5)
@@ -739,9 +739,14 @@ class RealVadPhrasesTest(unittest.TestCase):
         sig = self.signal(0.5, self.yes, 1.3, self.b, 1.5)
         short, long = self.raw_segments(sig)
         self.assertLess(short.seconds, 1.5)
-        (merged,) = self.merged_segments(sig)
+        # the hold must exceed the resume gap plus ~0.3 s of speech-detection lag
+        (merged,) = self.merged_segments(sig, merger=Merger(hold_s=3.0))
         self.assertAlmostEqual(merged.start, short.start, places=3)
         self.assertAlmostEqual(merged.seconds, short.seconds + 0.5 + long.seconds, delta=0.01)
+
+    def test_default_hold_merges_a_1_3s_resume(self):
+        sig = self.signal(0.5, self.yes, 1.3, self.b, 1.5)
+        self.assertEqual(len(self.merged_segments(sig)), 1)
 
     def test_pre_roll_does_not_defeat_short_utterance_merge(self):
         sig = self.signal(1.0, self.short, 1.3, self.b, 1.5)

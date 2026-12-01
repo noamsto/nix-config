@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # Prepended by default.nix, which supplies the shebang along with
-# VAD_MODEL, MODEL_DIR, DEVICE, GEMINI_URL, PHRASE_PAUSE and PHRASE_MIN.
+# VAD_MODEL, MODEL_DIR, DEVICE, GEMINI_URL, PHRASE_PAUSE, PHRASE_MIN,
+# PHRASE_HOLD and PHRASE_PRE_ROLL.
 
 runtime="${XDG_RUNTIME_DIR:-/tmp}/sherpa-dictate"
 pidfile="$runtime/pid"
@@ -41,7 +42,8 @@ listen() {
     # exec keeps the pidfile on the python process; it prints "Please speak"
     # once capture is open, which start() polls for.
     exec voxtype-gemini-phrases --url "$GEMINI_URL" --pause "$PHRASE_PAUSE" \
-      --min-phrase "$PHRASE_MIN" --local-model-dir "$MODEL_DIR" \
+      --min-phrase "$PHRASE_MIN" --hold "$PHRASE_HOLD" --pre-roll "$PHRASE_PRE_ROLL" \
+      --local-model-dir "$MODEL_DIR" \
       --vad-model "$VAD_MODEL" --device "$DEVICE" --fillers "$filler_words" \
       >"$runtime/log" 2>&1
   fi
