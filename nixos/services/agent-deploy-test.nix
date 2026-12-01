@@ -61,6 +61,7 @@ in
       system.build.nixos-rebuild = lib.mkForce (pkgs.writeShellScriptBin "nixos-rebuild" ''
         set -eu
         echo "$*" >> /run/fake-rebuild-runs
+        if [ -e /run/fake-rebuild-fail ]; then exit 1; fi
         out=$(${pkgs.coreutils}/bin/mktemp -d)
         ${pkgs.coreutils}/bin/date +%s%N > "$out/deploy"
         ${config.nix.package}/bin/nix-env -p /nix/var/nix/profiles/system --set "$(${config.nix.package}/bin/nix-store --add "$out/deploy")"
@@ -275,6 +276,10 @@ in
           return undo.succeed(f"readlink {PROFILE}").strip()
 
 
+      def profile_path():
+          return undo.succeed(f"readlink -f {PROFILE}").strip()
+
+
       def undo_status(unit):
           name = unit.removesuffix(".service")
           out = undo.succeed(f"runuser -u agent -- cat /run/nixos-deploy/{name}")
@@ -302,12 +307,16 @@ in
 
       with subtest("undo: deploy records its own generations"):
           pre = profile()
+          pre_path = profile_path()
           undo.succeed(f"runuser -u agent -- systemctl start {DEPLOY}")
           post = profile()
+          post_path = profile_path()
           assert post != pre, post
+          assert post_path != pre_path, post_path
+          assert undo.succeed(f"readlink -f /nix/var/nix/profiles/{pre}").strip() == pre_path
           runs = undo.succeed("cat /run/fake-rebuild-runs").splitlines()
           assert runs == ["switch --flake github:example/nix-config#vmhost --refresh --no-update-lock-file"], runs
-          assert undo.succeed(f"cat {UNDO}") == f"PRE={pre}\nPOST={post}\n"
+          assert undo.succeed(f"cat {UNDO}") == f"PRE={pre}\nPRE_PATH={pre_path}\nPOST={post}\nPOST_PATH={post_path}\n"
           undo.fail(f"runuser -u agent -- cat {UNDO}")
           assert undo_status(DEPLOY)["SERVICE_RESULT"] == "success"
 
@@ -325,14 +334,43 @@ in
 
       with subtest("undo: rollback refuses once the owner switched past the deploy"):
           undo.succeed(f"runuser -u agent -- systemctl start {DEPLOY}")
-          kept = undo.succeed(f"cat {UNDO}")
+          undo.succeed(f"test -e {UNDO}")
           # The owner switches on: the newest generation is the fake deploy's
           # path, so the running system links a new one.
           undo.succeed(f"nix-env -p {PROFILE} --set $(readlink -f /run/current-system)")
           owner = profile()
           undo.fail(f"runuser -u agent -- systemctl start {ROLLBACK}")
           assert profile() == owner, (owner, profile())
-          assert undo.succeed(f"cat {UNDO}") == kept
+          undo.fail(f"test -e {UNDO}")
+          assert undo_status(ROLLBACK)["SERVICE_RESULT"] == "exit-code"
+          assert "refusing: the system profile is" in undo_log(ROLLBACK)
+
+      with subtest("undo: a failed deploy leaves nothing to undo"):
+          undo.succeed(f"runuser -u agent -- systemctl start {DEPLOY}")
+          undo.succeed(f"test -e {UNDO}")
+          deployed = profile()
+          undo.succeed("touch /run/fake-rebuild-fail")
+          undo.fail(f"runuser -u agent -- systemctl start {DEPLOY}")
+          assert undo_status(DEPLOY)["SERVICE_RESULT"] == "exit-code"
+          assert profile() == deployed, (deployed, profile())
+          undo.fail(f"test -e {UNDO}")
+          undo.fail(f"runuser -u agent -- systemctl start {ROLLBACK}")
+          assert profile() == deployed, (deployed, profile())
+          assert undo_status(ROLLBACK)["SERVICE_RESULT"] == "exit-code"
+          assert "nothing to undo" in undo_log(ROLLBACK)
+          undo.succeed("rm /run/fake-rebuild-fail")
+
+      with subtest("undo: rollback refuses a record whose store path is not the system's"):
+          undo.succeed(f"runuser -u agent -- systemctl start {DEPLOY}")
+          deployed = profile()
+          # Same POST link name, another store path: as if the generation
+          # number had been reused for a different system.
+          undo.succeed(f"sed -i \"s|^POST_PATH=.*|$(sed -n 's/^PRE_PATH=/POST_PATH=/p' {UNDO})|\" {UNDO}")
+          rec = undo.succeed(f"cat {UNDO}")
+          assert f"POST={deployed}\n" in rec and f"POST_PATH={profile_path()}\n" not in rec, rec
+          undo.fail(f"runuser -u agent -- systemctl start {ROLLBACK}")
+          assert profile() == deployed, (deployed, profile())
+          undo.fail(f"test -e {UNDO}")
           assert undo_status(ROLLBACK)["SERVICE_RESULT"] == "exit-code"
           assert "refusing: the system profile is" in undo_log(ROLLBACK)
     '';

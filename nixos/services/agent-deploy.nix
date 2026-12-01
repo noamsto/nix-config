@@ -84,18 +84,23 @@
   profiles = "/nix/var/nix/profiles";
   undoRecord = "/var/lib/nixos-deploy/undo";
 
-  # Runs the deploy and, when it moved the system profile, records the link
-  # before and after so the rollback can undo exactly this deploy. A failed
-  # activation after the profile moved is recorded too.
+  # Runs the deploy and, when it moved the system profile, records the link and
+  # store path before and after so the rollback can undo exactly this deploy.
+  # The old record goes first: a failed or no-op run must leave nothing to undo,
+  # not an earlier deploy. A failed activation after the profile moved is
+  # recorded too.
   recordDeploy = pkgs.writeShellScript "nixos-deploy-record-undo" ''
     set -eu
+    ${pkgs.coreutils}/bin/rm -f ${undoRecord}
     pre=$(${pkgs.coreutils}/bin/readlink ${profiles}/system || true)
+    pre_path=$(${pkgs.coreutils}/bin/readlink -f ${profiles}/system || true)
     status=0
     "$@" || status=$?
     post=$(${pkgs.coreutils}/bin/readlink ${profiles}/system || true)
+    post_path=$(${pkgs.coreutils}/bin/readlink -f ${profiles}/system || true)
     if [ -n "$pre" ] && [ -n "$post" ] && [ "$pre" != "$post" ]; then
       tmp=$(${pkgs.coreutils}/bin/mktemp ${undoRecord}.XXXXXX)
-      printf 'PRE=%s\nPOST=%s\n' "$pre" "$post" > "$tmp"
+      printf 'PRE=%s\nPRE_PATH=%s\nPOST=%s\nPOST_PATH=%s\n' "$pre" "$pre_path" "$post" "$post_path" > "$tmp"
       ${pkgs.coreutils}/bin/mv -f "$tmp" ${undoRecord}
     fi
     exit "$status"
@@ -103,27 +108,39 @@
 
   # Repeated `--rollback` would walk back to any retained generation; the undo
   # is bound to the agent's own last deploy, once, while it is still current.
+  # Nix reuses generation numbers after deletions, so the store paths bind it,
+  # and a record refused once can never become valid again.
   undo = pkgs.writeShellScript "nixos-deploy-undo" ''
     set -eu
     if [ ! -e ${undoRecord} ]; then
       echo "nothing to undo: no recorded agent deploy" >&2
       exit 1
     fi
-    pre=$(${pkgs.gnused}/bin/sed -n 's/^PRE=//p' ${undoRecord})
-    post=$(${pkgs.gnused}/bin/sed -n 's/^POST=//p' ${undoRecord})
-    link='^system-[0-9]+-link$'
-    if ! [[ $pre =~ $link && $post =~ $link ]]; then
-      echo "malformed record ${undoRecord}" >&2
+    refuse() {
+      echo "$1" >&2
+      ${pkgs.coreutils}/bin/rm -f ${undoRecord}
       exit 1
+    }
+    field() { ${pkgs.gnused}/bin/sed -n "s/^$1=//p" ${undoRecord}; }
+    pre=$(field PRE)
+    pre_path=$(field PRE_PATH)
+    post=$(field POST)
+    post_path=$(field POST_PATH)
+    link='^system-[0-9]+-link$'
+    store='^/nix/store/[a-z0-9]{32}-[^/]+$'
+    if ! [[ $pre =~ $link && $post =~ $link && $pre_path =~ $store && $post_path =~ $store ]]; then
+      refuse "malformed record ${undoRecord}"
     fi
     cur=$(${pkgs.coreutils}/bin/readlink ${profiles}/system || true)
-    if [ "$cur" != "$post" ]; then
-      echo "refusing: the system profile is $cur, not the agent's deploy $post" >&2
-      exit 1
+    cur_path=$(${pkgs.coreutils}/bin/readlink -f ${profiles}/system || true)
+    if [ "$cur" != "$post" ] || [ "$cur_path" != "$post_path" ]; then
+      refuse "refusing: the system profile is $cur ($cur_path), not the agent's deploy $post ($post_path)"
     fi
     if [ ! -e "${profiles}/$pre" ]; then
-      echo "generation $pre is gone" >&2
-      exit 1
+      refuse "generation $pre is gone"
+    fi
+    if [ "$(${pkgs.coreutils}/bin/readlink -f "${profiles}/$pre")" != "$pre_path" ]; then
+      refuse "generation $pre is gone: it is no longer $pre_path"
     fi
     # Consumed before switching, so a failed activation cannot be undone again.
     ${pkgs.coreutils}/bin/rm -f ${undoRecord}

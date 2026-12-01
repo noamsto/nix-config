@@ -31,8 +31,11 @@ query, no `#`, no credentials in the URL).
 
 `--no-update-lock-file` makes a deploy fail when the remote `flake.lock` is
 stale or lacks an input, instead of resolving an unreviewed input tip. Deploy,
-rollback and `nixos-upgrade` serialize on a root-only lock: a start while
-another switch runs waits for it, and the run shows `activating` meanwhile.
+rollback and `nixos-upgrade` serialize on one root-only lock, so those three
+never overlap: a start while another of them runs waits for it, and the run
+shows `activating` meanwhile. A manual `nixos-rebuild switch` or `nh os switch`
+by the owner does not take the lock; do not switch by hand while either unit is
+`activating`, or the manual switch could be recorded as the agent's deploy.
 
 ## Deploy (primary path: blocking)
 
@@ -133,17 +136,34 @@ are serialized, so a rollback started during another switch waits for it, but
 the order still matters: a rollback queued behind a deploy undoes it, and a
 deploy queued behind a rollback re-activates the newer generation.
 
-The rollback is not `nixos-rebuild switch --rollback`. Each deploy that moves
-the system profile records the generation before and after it (root-only, under
-`/var/lib/nixos-deploy/`). The rollback undoes only that last effective deploy,
-once, and only while the system profile is still that deploy's generation. It
-fails, leaving the system as it is, when no deploy is recorded, when the record
-was already used, or when the owner has switched since. A failed deploy that
-still moved the profile can be undone the same way.
+The rollback is not `nixos-rebuild switch --rollback`. Each deploy run first
+drops the previous record, then, if it moved the system profile, records the
+generation and its store path before and after it (root-only, under
+`/var/lib/nixos-deploy/`). The rollback undoes the last deploy run, only if
+that run moved the system profile, once, and only while the system is still
+exactly what that deploy produced. It is bound to store paths, not generation
+numbers, which Nix reuses after deletions. A deploy that moved the profile and
+then failed to activate is recorded, so it can be undone the same way.
+
+The rollback fails, leaving the system as it is, when:
+
+- no deploy is recorded, including after a failed or no-op deploy that did not
+  move the profile;
+- the record was already used;
+- the owner has switched since;
+- the earlier generation was garbage-collected (by a periodic `nh clean`, for
+  instance).
+
+A refused undo deletes the record, so it cannot be retried later.
 
 Its outcome lands in `/run/nixos-deploy/nixos-deploy-rollback`, read and polled
 the same way: a refused undo reads `SERVICE_RESULT=exit-code`, and the reason
 is in the journal for readers with journal access.
+
+A deploy's `SERVICE_RESULT=exit-code` covers both a run that never switched and
+a failed activation after the profile already moved. To tell them apart, compare
+`readlink /nix/var/nix/profiles/system` (world-readable) before and after the
+run: if it changed, the profile moved and the rollback can undo it.
 
 ## Logs
 
@@ -186,10 +206,12 @@ consumer's call.
 Accepted, and mostly owner decisions:
 
 - **D3, ordering of agent-issued starts.** Deploy, rollback and `nixos-upgrade`
-  serialize on one root-only lock held for the whole deploy or undo, so
-  switches never overlap. The order in which the agent queues deploy and
-  rollback remains the caller's job: start rollback only when `nixos-deploy` is
-  idle.
+  serialize on one root-only lock held for the whole deploy or undo, so those
+  three never overlap. A manual `nixos-rebuild switch` or `nh os switch` by the
+  owner does not take the lock: do not switch by hand while either unit is
+  `activating`, since a concurrent manual switch could be recorded as the
+  agent's deploy. The order in which the agent queues deploy and rollback
+  remains the caller's job: start rollback only when `nixos-deploy` is idle.
 - **D6, the user chooses when, not what.** The deployed code is the remote
   default branch at that moment. Whoever can push there can already ship code;
   branch protection upstream is the control that matters. The rollback cannot
