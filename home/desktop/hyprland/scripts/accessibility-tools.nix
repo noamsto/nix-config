@@ -13,6 +13,15 @@
   # Quote the whole assignment; systemd expands \, " and % (specifiers) inside it.
   envAssign = name: value: "\"${name}=${lib.replaceStrings ["\\" "\"" "%"] ["\\\\" "\\\"" "%%"] value}\"";
   sherpaDictate = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.sherpa-dictate;
+  submit = osConfig.nix-config.voxtype.submit;
+  voxtypeSubmit = import ./voxtype-submit.nix {inherit pkgs;};
+  # voxtype runs hook commands through `sh -c`; a wrapper keeps the phrase list
+  # out of that quoting.
+  submitHook = mode:
+    pkgs.writeShellScript "voxtype-submit-${mode}" ''
+      export VOXTYPE_SUBMIT_PHRASES=${lib.escapeShellArg (lib.concatStringsSep "\n" submit.phrases)}
+      exec ${lib.getExe voxtypeSubmit} ${mode}
+    '';
   silenceEnv = {
     VOXTYPE_GEMINI_SILENCE_TRIM =
       if gemini.silenceTrim.enable
@@ -93,9 +102,13 @@ in {
     Install.WantedBy = ["default.target"];
   };
 
-  systemd.user.services.voxtype.Unit = lib.mkIf geminiActive {
-    After = ["voxtype-gemini-adapter.service"];
-    Wants = ["voxtype-gemini-adapter.service"];
+  systemd.user.services.voxtype = {
+    Unit = lib.mkIf geminiActive {
+      After = ["voxtype-gemini-adapter.service"];
+      Wants = ["voxtype-gemini-adapter.service"];
+    };
+    # A marker armed before a crash or restart must not submit the next dictation.
+    Service.ExecStartPre = lib.mkIf submit.enable "${pkgs.coreutils}/bin/rm -f %t/voxtype-submit-pending";
   };
 
   services.voxtype = {
@@ -150,6 +163,16 @@ in {
           remote_timeout_secs = 30;
           language = "auto";
         };
+
+      # Spoken "send send" presses Enter; see voxtype-submit.sh. A phrase-only
+      # utterance prints nothing, so the original text must not be restored.
+      output = lib.mkIf submit.enable {
+        post_process = {
+          command = "${submitHook "strip"}";
+          fallback_on_empty = false;
+        };
+        post_output_command = "${submitHook "press"}";
+      };
 
       osd = {
         frontend = "quickshell";

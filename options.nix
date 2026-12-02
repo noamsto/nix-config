@@ -461,6 +461,21 @@
           };
         };
       };
+      voxtype.submit = {
+        enable = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Whether ending a dictation with one of the trigger phrases removes it and presses Enter after typing. Applies to batch dictation only: voxtype skips post-processing while streaming. Enter is sent even if typing fell back to the clipboard.";
+        };
+        phrases = lib.mkOption {
+          type = lib.types.listOf (lib.types.strMatching "[^].\\[()*+?{}|^$]+");
+          default = ["send send" "שלח שלח"];
+          description = ''
+            Trigger phrases, matched case-insensitively at the very end of an utterance, ignoring trailing punctuation. Words may be separated by spaces, commas, semicolons or hyphens, not by a full stop, so a single "send" and "please send. Send." never submit. Pick doubled or otherwise rare words; regex characters are not allowed.
+            Gemini smart transcription (voxtype.gemini.smartTranscription) may collapse a doubled word, so keep it off (the default) for the default phrases to match.
+          '';
+        };
+      };
       hardware.thinkpad.enable = lib.mkOption {
         type = lib.types.bool;
         default = false;

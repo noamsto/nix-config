@@ -119,6 +119,10 @@
         # lingering lock client, never replaces one while the session is locked.
         aegis-lock-guard = import ../home/desktop/hyprland/aegis-lock-check.nix {inherit pkgs;};
 
+        # voxtype-submit: the spoken "send send" trigger arms Enter only at the
+        # end of an utterance, and Enter needs a fresh marker.
+        voxtype-submit = import ../home/desktop/hyprland/voxtype-submit-check.nix {inherit pkgs;};
+
         theme-apply = import ../home/theme/check.nix {inherit pkgs;};
 
         # hyprmoncfg's post-apply hook against a stub hyprctl, and the generated
