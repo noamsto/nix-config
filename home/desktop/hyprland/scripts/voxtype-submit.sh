@@ -17,7 +17,9 @@ disarm() {
 }
 
 strip() {
-  local text="" phrase word words re sep='[ ,;-]+' boundary='(^|[[:space:][:punct:]])'
+  local text="" boundary_char tail phrase word words re sep='[ ,;-]+' boundary='(^|[[:space:],;:.!?])'
+  # Trailing ASCII punctuation, plus UTF-8 ellipsis and closing single/double quote.
+  tail=$'([[:space:][:punct:]]|\xe2\x80\xa6|\xe2\x80\x99|\xe2\x80\x9d)*'
   IFS= read -r -d '' text || true
   shopt -s nocasematch
   while IFS= read -r phrase; do
@@ -27,9 +29,12 @@ strip() {
     for word in "${words[@]:1}"; do
       re+="$sep$word"
     done
-    re="${boundary}(${re})[[:space:][:punct:]]*\$"
+    re="${boundary}(${re})${tail}\$"
     if [[ $text =~ $re ]]; then
-      text=${text%"${BASH_REMATCH[0]}"}${BASH_REMATCH[1]}
+      boundary_char=${BASH_REMATCH[1]}
+      text=${text%"${BASH_REMATCH[0]}"}
+      # Keep a sentence end before the trigger; a comma or colon would dangle.
+      [[ $boundary_char == [.!?] ]] && text+=$boundary_char
       text=${text%"${text##*[![:space:],;]}"}
       touch -- "$marker"
       printf '%s' "$text"

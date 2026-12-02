@@ -465,7 +465,7 @@
         enable = lib.mkOption {
           type = lib.types.bool;
           default = true;
-          description = "Whether ending a dictation with one of the trigger phrases removes it and presses Enter after typing. Applies to batch dictation only: voxtype skips post-processing while streaming. Enter is sent even if typing fell back to the clipboard.";
+          description = "Whether ending a dictation with one of the trigger phrases removes it and presses Enter after typing. Applies to batch dictation only: voxtype skips post-processing while streaming. Do not combine it with file output or meeting mode: they run the trigger but never press Enter, and the next dictation or cancel within 20 seconds would. Enter is also sent when typing fell back to the clipboard.";
         };
         phrases = lib.mkOption {
           type = lib.types.listOf (lib.types.strMatching "[^].\\[()*+?{}|^$]+");

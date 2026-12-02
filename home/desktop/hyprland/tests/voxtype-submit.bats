@@ -73,6 +73,23 @@ strip() {
   [ ! -e "$MARKER" ]
 }
 
+@test "a hyphen, quote or bracket before the trigger does not count as a word start" {
+  for t in "I will re-send send" 'He said "send send"' "x (send send)"; do
+    run strip "$t"
+    [ "$output" = "$t" ]
+    [ ! -e "$MARKER" ]
+  done
+}
+
+@test "Unicode trailing punctuation after the trigger is ignored" {
+  for t in "go send send…" "go send send”" "go שלח שלח…"; do
+    rm -f -- "$MARKER"
+    run strip "$t"
+    [ "$output" = "go" ]
+    [ -e "$MARKER" ]
+  done
+}
+
 @test "Hebrew trigger is stripped and arms the marker" {
   run strip "תריץ את הבדיקות שלח שלח."
   [ "$status" -eq 0 ]
