@@ -1,4 +1,59 @@
-{pkgs, ...}: {
-  # Installs the `agy` binary (Antigravity CLI, from the llm-agents overlay).
-  home.packages = [pkgs.antigravity-cli];
+{
+  lib,
+  pkgs,
+  ...
+}: let
+  # Sensible defaults enforced on every switch while leaving user-managed keys
+  # (trustedWorkspaces, permissions, gcp, etc.) intact. agy rewrites and
+  # normalizes settings.json at startup (dropping default-valued keys like
+  # colorScheme = "terminal") with mode 0600, so it must remain a regular
+  # writable file rather than a Nix store symlink.
+  managedSettings = {
+    editorMode = "vim";
+    vimInsertFirst = true;
+    colorScheme = "terminal";
+    model = "Orchestrator (Neon)";
+  };
+  managedJSON = builtins.toJSON managedSettings;
+  jq = lib.getExe pkgs.jq;
+  mkdir = "${pkgs.coreutils}/bin/mkdir";
+  mktemp = "${pkgs.coreutils}/bin/mktemp";
+  chmod = "${pkgs.coreutils}/bin/chmod";
+  mv = "${pkgs.coreutils}/bin/mv";
+  rm = "${pkgs.coreutils}/bin/rm";
+in {
+  home = {
+    # Installs the `agy` binary (Antigravity CLI, from the llm-agents overlay).
+    packages = [pkgs.antigravity-cli];
+
+    activation.antigravitySettings = lib.hm.dag.entryAfter ["writeBoundary"] ''
+      dir="$HOME/.gemini/antigravity-cli"
+      file="$dir/settings.json"
+      managed=${lib.escapeShellArg managedJSON}
+      tmp=""
+      if [[ -v DRY_RUN ]]; then
+        echo "antigravity: would enforce defaults in $file"
+      elif [ -L "$file" ]; then
+        warnEcho "antigravity: $file is a symlink; leaving it untouched"
+      elif [ ! -e "$file" ]; then
+        if ! { ${mkdir} -p "$dir" \
+          && tmp=$(${mktemp} "$dir/.settings.json.XXXXXX") \
+          && ${jq} -n --argjson m "$managed" '$m' > "$tmp" \
+          && ${chmod} 600 "$tmp" \
+          && ${mv} -f "$tmp" "$file"; }; then
+          warnEcho "antigravity: could not create $file"
+        fi
+      elif ! ${jq} -s -e 'length == 1 and (.[0] | type == "object")' "$file" > /dev/null 2>&1; then
+        warnEcho "antigravity: $file is not a valid JSON object; leaving it untouched"
+      elif ${jq} -e --argjson m "$managed" '(. + $m) == .' "$file" > /dev/null 2>&1; then
+        verboseEcho "antigravity: defaults already set in $file"
+      elif ! { tmp=$(${mktemp} "$dir/.settings.json.XXXXXX") \
+        && ${jq} --argjson m "$managed" '. + $m' "$file" > "$tmp" \
+        && ${chmod} 600 "$tmp" \
+        && ${mv} -f "$tmp" "$file"; }; then
+        warnEcho "antigravity: could not update $file"
+      fi
+      [ -z "$tmp" ] || ${rm} -f "$tmp" || true
+    '';
+  };
 }
