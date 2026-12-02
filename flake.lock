@@ -31,11 +31,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796132251,
-        "narHash": "sha256-1r9v7RvPQZrHwiYFKgYve4MiPQP86RyQxPWnW9wNm3E=",
+        "lastModified": 1796187842,
+        "narHash": "sha256-Cbol5AiFQMjt3UaG5UpIyGAsC5oF8GETkFgQY+hpQcY=",
         "owner": "noamsto",
         "repo": "aeye",
-        "rev": "f8638ffe2b32d34b2ccf5ccad61ee49c88fdddaa",
+        "rev": "2cf0ec98e4b63b1e2fc994110623399eb68702c3",
         "type": "github"
       },
       "original": {
@@ -2815,11 +2815,11 @@
         "tmux-upstream": "tmux-upstream_2"
       },
       "locked": {
-        "lastModified": 1796175240,
-        "narHash": "sha256-UPj3RVP28ez/e6DJLGrUWhEAj5qHzMgCSCod5PwJz4I=",
+        "lastModified": 1796189329,
+        "narHash": "sha256-xksGElgpXMlNufhdJa3RnmuF+SRkJioEi8oUv0eUKEg=",
         "owner": "noamsto",
         "repo": "tmux-og",
-        "rev": "0d56ce1568fa3e78dc2d4565fedfefd7db1f3730",
+        "rev": "10761a4effd3097111ffdca091639b1c6b64e9da",
         "type": "github"
       },
       "original": {
