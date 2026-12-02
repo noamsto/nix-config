@@ -55,21 +55,7 @@ inputs: [
   })
 
   (final: _prev: {
-    inherit (inputs.llm-agents.packages.${final.stdenv.hostPlatform.system}) claude-code cursor-agent pi;
-    # Amp with process.title wrapper so it shows as "amp" instead of "node" in ps
-    amp = let
-      upstream = inputs.llm-agents.packages.${final.stdenv.hostPlatform.system}.amp;
-      mainJs = "${upstream}/lib/node_modules/@sourcegraph/amp/dist/main.js";
-      loader = final.writeText "amp-loader.mjs" ''
-        process.title = 'amp';
-        await import('${mainJs}');
-      '';
-    in
-      final.writeShellScriptBin "amp" ''
-        export PATH="${final.lib.makeBinPath [final.ripgrep]}:$PATH"
-        export AMP_SKIP_UPDATE_CHECK=1
-        exec ${final.nodejs_24}/bin/node ${loader} "$@"
-      '';
+    inherit (inputs.llm-agents.packages.${final.stdenv.hostPlatform.system}) antigravity-cli claude-code cursor-agent pi;
   })
 
   inputs.mcp-servers-nix.overlays.default

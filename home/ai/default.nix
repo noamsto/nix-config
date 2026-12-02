@@ -2,7 +2,7 @@
   imports = [
     (applyKeyed ./agent-skills)
     ../checkout-check.nix
-    ./amp
+    ./antigravity
     (applyKeyed ./claude-code)
     (applyKeyed ./cursor)
     (applyKeyed ./deja-vu)

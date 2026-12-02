@@ -34,7 +34,7 @@ in {
         "https://nix-community.cachix.org"
         "https://nixpkgs-unfree.cachix.org"
         "https://claude-code.cachix.org"
-        "https://cache.numtide.com" # llm-agents.nix (amp, claude-code, pi); NOT numtide.cachix.org
+        "https://cache.numtide.com" # llm-agents.nix (antigravity-cli, claude-code, pi); NOT numtide.cachix.org
         "https://lazytmux.cachix.org" # lazytmux (worktrunk/tmux) — cross-platform
         "https://dispatcher.cachix.org" # dispatcher (crew, dispatch) — cross-platform
       ];
