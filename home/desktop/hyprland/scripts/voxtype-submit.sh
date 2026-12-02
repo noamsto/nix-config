@@ -35,7 +35,7 @@ strip() {
       text=${text%"${BASH_REMATCH[0]}"}
       # Keep a sentence end before the trigger; a comma or colon would dangle.
       [[ $boundary_char == [.!?] ]] && text+=$boundary_char
-      text=${text%"${text##*[![:space:],;]}"}
+      text=${text%"${text##*[![:space:],;:]}"}
       touch -- "$marker"
       printf '%s' "$text"
       return

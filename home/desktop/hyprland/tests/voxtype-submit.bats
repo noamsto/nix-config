@@ -42,6 +42,10 @@ strip() {
   [ "$output" = "ship it" ]
   run strip "ship it. send send"
   [ "$output" = "ship it." ]
+  run strip "ship it?send send"
+  [ "$output" = "ship it?" ]
+  run strip "ship it: send send"
+  [ "$output" = "ship it" ]
 }
 
 @test "single trailing send is unchanged and arms nothing" {
@@ -82,7 +86,7 @@ strip() {
 }
 
 @test "Unicode trailing punctuation after the trigger is ignored" {
-  for t in "go send send…" "go send send”" "go שלח שלח…"; do
+  for t in "go send send…" "go send send”" "go send send’" "go שלח שלח…"; do
     rm -f -- "$MARKER"
     run strip "$t"
     [ "$output" = "go" ]
