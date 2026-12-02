@@ -127,8 +127,11 @@ in {
       # The module's own PATH covers only coreutils/which plus the wayland
       # typing tools, and systemd lets a later Environment= line win — so
       # restate it whole to add qs (which the launcher execs) and voxtype
-      # itself (for the voxtype-audio-bridge sidecar the waveform reads).
+      # itself (for the voxtype-audio-bridge sidecar the waveform reads). Hooks,
+      # meeting features and the OSD run through sh, which none of the others
+      # provide, so bash is here too.
       PATH = lib.makeBinPath [
+        pkgs.bash
         pkgs.coreutils
         pkgs.which
         pkgs.wl-clipboard

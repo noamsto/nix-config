@@ -156,6 +156,12 @@
         in
           config.home-manager.users.${config.username}.xdg.configFile."hyprmoncfg/profiles".source;
 
+        # voxtype runs hooks and the OSD through sh, so its service PATH needs a shell.
+        voxtype-service-path = import ../home/desktop/hyprland/voxtype-path-check.nix {
+          inherit pkgs;
+          host = inputs.self.nixosConfigurations.example-desktop;
+        };
+
         # The example host with declarative Jellyfin, Open Subtitles and library
         # subtitle options: generated config and units hold secret paths only.
         jellyfin-declarative-eval = import ../nixos/services/jellyfin-declarative-eval-check.nix {
