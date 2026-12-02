@@ -408,7 +408,7 @@
         };
         vocabulary = lib.mkOption {
           type = lib.types.listOf lib.types.str;
-          default = ["nix" "tmux" "Hyprland" "voxtype" "dispatcher" "worktree" "sops" "pi" "Claude" "Codex" "GitHub" "PR" "sage" "atlas" "nova" "ember" "reef" "iris" "amber" "coral" "moss" "slate" "rust" "plum" "lime" "rose" "sky" "onyx" "pine" "lagoon" "indigo" "fern" "bronze" "violet" "khaki" "ash" "brick" "mauve" "tan" "crimson" "fuchsia" "blush" "orchid" "cobalt"];
+          default = ["nix" "tmux" "Hyprland" "voxtype" "dispatcher" "worktree" "sops" "pi" "Claude" "Codex" "GitHub" "PR" "sage" "atlas" "nova" "ember" "reef" "iris" "amber" "coral" "moss" "slate" "rust" "plum" "lime" "rose" "sky" "onyx" "pine" "lagoon" "indigo" "fern" "bronze" "violet" "khaki" "ash" "brick" "mauve" "tan" "crimson" "fuchsia" "blush" "orchid" "cobalt" "crew" "roster" "reap" "nudge" "ledger" "worker" "dispatch" "tmux-og" "forged" "prdash" "hookyard" "aeye" "remux" "nix-config" "Sonnet" "Opus" "Haiku" "Fable" "Qwen" "Kimi" "Grok" "Cursor" "OpenRouter" "Gemini" "Parakeet" "lemonade" "kitty" "bidi" "worktrunk" "flake" "NixOS" "Home-Manager" "bats" "shellcheck" "golangci-lint"];
           description = "Custom vocabulary sent with each request, so jargon is spelled right. Only this list reaches Gemini: voxtype's own vocabulary and profile prompt are not forwarded.";
         };
         languageCodes = lib.mkOption {
