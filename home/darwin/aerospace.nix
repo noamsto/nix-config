@@ -1,4 +1,5 @@
 {
+  config,
   lib,
   pkgs,
   ...
@@ -171,8 +172,10 @@ in
     # invisible against its neighbours. JankyBorders gives a uniform focus
     # border (active vs inactive only — it can't single out floats). Catppuccin
     # mocha: active = blue (matches the Hyprland border), inactive = surface1.
+    # Follows AeroSpace: a host that turns AeroSpace off has its own border
+    # drawer, and a second one would fight it over every window.
     services.jankyborders = {
-      enable = true;
+      enable = config.programs.aerospace.enable;
       settings = {
         style = "round";
         width = 5.0;
