@@ -48,6 +48,11 @@ PRs or issues.
 ## Communication and design
 
 - Provide shell commands in fish syntax.
+- Keep each line of a suggested command within 72 columns: break longer ones
+  with a trailing ` \` and one argument, flag group or pipe stage per line.
+  Never break inside a quoted string or URL; put that token on its own line.
+  Agent UIs wrap long lines with real newlines, so an unwrapped command breaks
+  when copied from tmux.
 - Use Markdown tables or bullets for comparisons, reviews, and analysis;
   no ToonFormat.
 - Estimate with ranges, scope included/excluded work, flag human decisions,
