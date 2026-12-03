@@ -83,8 +83,10 @@ in {
     processIcons = {
       houston = "🚀";
     };
+    # darwin: kitty starts the server (see home/terminal/kitty), so no login
+    # agent runs under a Nix-store bash that macOS privacy prompts would charge.
     startupSession = {
-      enable = true;
+      enable = pkgs.stdenv.hostPlatform.isLinux;
       name = "nix-config";
       directory = osConfig.nix-config.checkoutPath;
       terminal.emulator = "kitty";
@@ -93,14 +95,6 @@ in {
       # exists for the remote bridge to reach. Bind to default.target instead.
       headless = osConfig.machine.serverMode or false;
     };
-  };
-
-  # macOS: launchd starts the tmux server with no LANG, so it runs in the C
-  # locale and pbcopy (tmux's copy-command) decodes UTF-8 as Mac Roman (┌ → ‚îå).
-  # Linux sets LANG/LC_ALL system-wide, so leave it alone there.
-  launchd.agents.tmux-startup.config.EnvironmentVariables = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
-    LANG = "en_US.UTF-8";
-    LC_CTYPE = "en_US.UTF-8";
   };
 
   # .direnv/ caches paths into the checkout it was built in, and the devshell hook rebuilds it.
