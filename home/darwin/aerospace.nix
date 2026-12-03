@@ -154,14 +154,6 @@ in
             "${hyper}-right" = "resize width +50";
             "${hyper}-up" = "resize height -50";
             "${hyper}-down" = "resize height +50";
-
-            # app launch (Hyprland C=terminal, B=browser, E=file manager, Y=music)
-            "${hyper}-c" = "exec-and-forget open -a kitty";
-            "${hyper}-b" = "exec-and-forget open -a Firefox";
-            "${hyper}-e" = "exec-and-forget open -a Finder";
-            # Launch the .app bundle via `open` so macOS registers it as a proper
-            # GUI app (bundle id for wsAssign above), rather than running the raw binary.
-            "${hyper}-y" = "exec-and-forget open ${pkgs.ytm-rs}/Applications/ytm-rs.app";
           }
           // focusWorkspace # Hyprland: SUPER + 1-9 (workspace)
           // moveToWorkspace; # Hyprland: SUPER + Shift + 1-9 (movetoworkspace)
