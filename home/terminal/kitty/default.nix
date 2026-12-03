@@ -226,8 +226,9 @@ in {
       # Linux: systemctl start is synchronous + idempotent — it blocks until the
       # unit is active (server created in its own scope) or returns immediately,
       # so the server is never created inside kitty's scope; point tmux at the
-      # $XDG_RUNTIME_DIR socket. darwin: lazytmux's launchd agent already started
-      # the server on the default /tmp socket, so just attach/create. GUI-launched
+      # $XDG_RUNTIME_DIR socket. darwin: no login agent, so this creates the server
+      # on the default /tmp socket. kitty sets a UTF-8 LANG on macOS when launched
+      # without one (kitty's ensure_macos_locale), so pbcopy sees UTF-8. GUI-launched
       # apps inherit launchd's minimal PATH (no nix profile), so prepend the
       # per-user profile bin — otherwise `tmux` isn't found and the window closes
       # on launch. The profile path resolves the lazytmux-wrapped tmux.

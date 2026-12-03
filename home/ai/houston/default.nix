@@ -245,8 +245,8 @@ in {
 
   # No TMUX_TMPDIR, unlike the systemd unit: on Darwin the tmux server uses
   # its default /tmp/tmux-$UID socket, and tmux ignores launchd's TMPDIR.
-  # The default gui domain matches tmux-startup, so gh and dispatch run in the
-  # same session as the user's panes. KeepAlive retries until the tailnet
+  # The default gui domain matches kitty (which starts the tmux server on
+  # darwin), so gh and dispatch run in the same session as the user's panes. KeepAlive retries until the tailnet
   # address and the secret are up.
   launchd.agents.houston = lib.mkIf (enabled && isDarwin) {
     enable = true;
