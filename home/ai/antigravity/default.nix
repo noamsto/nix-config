@@ -23,10 +23,6 @@
   mv = "${pkgs.coreutils}/bin/mv";
   rm = "${pkgs.coreutils}/bin/rm";
 
-  # agy's global customizations live under ~/.gemini/config/plugins. This plugin
-  # carries the shared conventions as its rules, and the locally authored skills
-  # plus the catalog's Claude-target skills as its skills. Copied at activation,
-  # as the dispatcher's agy plugin is.
   personalPlugin = pkgs.runCommandLocal "agy-plugin-personal" {} ''
     mkdir -p $out/rules $out/skills
     cp ${../AGENTS.shared.md} $out/rules/AGENTS.md
