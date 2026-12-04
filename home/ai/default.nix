@@ -7,6 +7,7 @@
     (applyKeyed ./cursor)
     (applyKeyed ./deja-vu)
     (applyKeyed ./forged)
+    ./grok
     (applyKeyed ./hookyard)
     (applyKeyed ./houston)
     ./mcp.nix
