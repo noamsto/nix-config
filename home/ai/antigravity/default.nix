@@ -25,6 +25,7 @@
 
   personalPlugin = pkgs.runCommandLocal "agy-plugin-personal" {} ''
     mkdir -p $out/rules $out/skills
+    # agy applies a plugin rule without a trigger: frontmatter only as AGENTS.md.
     cp ${../AGENTS.shared.md} $out/rules/AGENTS.md
     cp -rL --no-preserve=mode ${../claude-code/skills}/. $out/skills/
     cp -rL --no-preserve=mode ${config.programs.agent-skills.targetBundlePaths.claude}/. $out/skills/
