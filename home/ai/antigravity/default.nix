@@ -26,8 +26,8 @@
   personalPlugin = pkgs.runCommandLocal "agy-plugin-personal" {} ''
     mkdir -p $out/rules $out/skills
     cp ${../AGENTS.shared.md} $out/rules/AGENTS.md
-    cp -rL ${../claude-code/skills}/. $out/skills/
-    cp -rL ${config.programs.agent-skills.targetBundlePaths.claude}/. $out/skills/
+    cp -rL --no-preserve=mode ${../claude-code/skills}/. $out/skills/
+    cp -rL --no-preserve=mode ${config.programs.agent-skills.targetBundlePaths.claude}/. $out/skills/
     echo ${lib.escapeShellArg (builtins.toJSON {name = "personal";})} > $out/plugin.json
   '';
 in {
@@ -66,10 +66,11 @@ in {
     '';
 
     activation.antigravityPersonalPlugin = lib.hm.dag.entryAfter ["writeBoundary"] ''
-      run rm -rf "$HOME/.gemini/config/plugins/personal"
+      p="$HOME/.gemini/config/plugins/personal"
+      [ ! -e "$p" ] || run chmod -R u+w "$p"
+      run rm -rf "$p"
       run mkdir -p "$HOME/.gemini/config/plugins"
-      run cp -rL ${personalPlugin} "$HOME/.gemini/config/plugins/personal"
-      run chmod -R u+w "$HOME/.gemini/config/plugins/personal"
+      run cp -rL --no-preserve=mode ${personalPlugin} "$p"
     '';
   };
 }
