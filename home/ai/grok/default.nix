@@ -25,6 +25,9 @@ in {
     activation.grokConfig = lib.hm.dag.entryAfter ["writeBoundary"] ''
       dir="$HOME/.grok"
       file="$dir/config.toml"
+      # yq's TOML encoder can move later keys into the wrong table, so the
+      # rewrite is accepted only if it decodes to the intended change.
+      set_key='.compat.cursor.skills = false'
       tmp=""
       if [[ -v DRY_RUN ]]; then
         echo "grok: would enforce compat.cursor.skills = false in $file"
@@ -37,7 +40,8 @@ in {
         if [ -e "$file" ]; then src="$file"; fi
         if ! { ${mkdir} -p "$dir" \
           && tmp=$(${mktemp} "$dir/.config.toml.XXXXXX") \
-          && ${yq} -p toml -o toml '.compat.cursor.skills = false' "$src" > "$tmp" \
+          && ${yq} -p toml -o toml "$set_key" "$src" > "$tmp" \
+          && [ "$(${yq} -p toml -o json "$set_key" "$src")" = "$(${yq} -p toml -o json . "$tmp")" ] \
           && ${chmod} 600 "$tmp" \
           && ${mv} -f "$tmp" "$file"; }; then
           warnEcho "grok: could not update $file"
