@@ -80,6 +80,7 @@ in {
   # fonts.packages; darwin needs its own declaration or terminals can't find
   # "FiraCode Nerd Font". nix-darwin installs these into /Library/Fonts.
   fonts.packages = with pkgs; [
+    nerd-fonts.caskaydia-cove
     nerd-fonts.fira-code
     nerd-fonts.jetbrains-mono
     nerd-fonts.symbols-only
