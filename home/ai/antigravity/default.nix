@@ -27,8 +27,9 @@
     mkdir -p $out/rules $out/skills
     # agy applies a plugin rule without a trigger: frontmatter only as AGENTS.md.
     cp ${../AGENTS.shared.md} $out/rules/AGENTS.md
-    cp -rL --no-preserve=mode ${../claude-code/skills}/. $out/skills/
-    cp -rL --no-preserve=mode ${config.programs.agent-skills.targetBundlePaths.claude}/. $out/skills/
+    cp -rL ${../claude-code/skills}/. $out/skills/
+    chmod -R u+w $out/skills
+    cp -rL ${config.programs.agent-skills.targetBundlePaths.claude}/. $out/skills/
     echo ${lib.escapeShellArg (builtins.toJSON {name = "personal";})} > $out/plugin.json
   '';
 in {
@@ -71,7 +72,8 @@ in {
       [ ! -e "$p" ] || run chmod -R u+w "$p"
       run rm -rf "$p"
       run mkdir -p "$HOME/.gemini/config/plugins"
-      run cp -rL --no-preserve=mode ${personalPlugin} "$p"
+      run cp -rL ${personalPlugin} "$p"
+      run chmod -R u+w "$p"
     '';
   };
 }
