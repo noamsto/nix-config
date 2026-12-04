@@ -1,4 +1,5 @@
 {
+  config,
   lib,
   pkgs,
   ...
@@ -21,6 +22,16 @@
   chmod = "${pkgs.coreutils}/bin/chmod";
   mv = "${pkgs.coreutils}/bin/mv";
   rm = "${pkgs.coreutils}/bin/rm";
+
+  personalPlugin = pkgs.runCommandLocal "agy-plugin-personal" {} ''
+    mkdir -p $out/rules $out/skills
+    # agy applies a plugin rule without a trigger: frontmatter only as AGENTS.md.
+    cp ${../AGENTS.shared.md} $out/rules/AGENTS.md
+    cp -rL ${../claude-code/skills}/. $out/skills/
+    chmod -R u+w $out/skills
+    cp -rL ${config.programs.agent-skills.targetBundlePaths.claude}/. $out/skills/
+    echo ${lib.escapeShellArg (builtins.toJSON {name = "personal";})} > $out/plugin.json
+  '';
 in {
   home = {
     # Installs the `agy` binary (Antigravity CLI, from the llm-agents overlay).
@@ -54,6 +65,15 @@ in {
         warnEcho "antigravity: could not update $file"
       fi
       [ -z "$tmp" ] || ${rm} -f "$tmp" || true
+    '';
+
+    activation.antigravityPersonalPlugin = lib.hm.dag.entryAfter ["writeBoundary"] ''
+      p="$HOME/.gemini/config/plugins/personal"
+      [ ! -e "$p" ] || run chmod -R u+w "$p"
+      run rm -rf "$p"
+      run mkdir -p "$HOME/.gemini/config/plugins"
+      run cp -rL ${personalPlugin} "$p"
+      run chmod -R u+w "$p"
     '';
   };
 }
