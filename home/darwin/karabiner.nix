@@ -19,8 +19,8 @@ in
   # Cmd+Alt (not Ctrl/Shift) so BOTH Ctrl and Shift stay free as differentiators —
   # letting AeroSpace mirror Hyprland exactly: Hyper+Ctrl = move window,
   # Hyper+Shift = cycle/move-to workspace (see aerospace.nix).
-  # Hyper+C/B/E/Y app-launch keys live here as shell_commands so they work
-  # whatever window manager runs.
+  # Hyper+C/B/E/Y app-launch keys live here as shell_commands, and Hyper+S
+  # screenshot keys as remaps, so they work whatever window manager runs.
   #
   # NOTE: the whole karabiner.json is managed declaratively here. After the first
   # switch you must launch Karabiner-Elements once and grant Input Monitoring /
@@ -87,6 +87,41 @@ in
                     {
                       key_code = "spacebar";
                       modifiers = ["left_control"];
+                    }
+                  ];
+                }
+              ];
+            }
+            {
+              # Screenshots on Hyper, standing in for Hyprland's Print (area) and
+              # Alt+Shift+S (menu): macOS's own ⌘⇧4 area capture (file plus an
+              # editable thumbnail) and ⌘⇧5 toolbar (capture modes, recording,
+              # save location).
+              description = "Hyper + S / Hyper + Shift + S → screenshot area / toolbar";
+              manipulators = [
+                {
+                  type = "basic";
+                  from = {
+                    key_code = "s";
+                    modifiers.mandatory = ["left_command" "left_option"];
+                  };
+                  to = [
+                    {
+                      key_code = "4";
+                      modifiers = ["left_command" "left_shift"];
+                    }
+                  ];
+                }
+                {
+                  type = "basic";
+                  from = {
+                    key_code = "s";
+                    modifiers.mandatory = ["left_command" "left_option" "left_shift"];
+                  };
+                  to = [
+                    {
+                      key_code = "5";
+                      modifiers = ["left_command" "left_shift"];
                     }
                   ];
                 }
