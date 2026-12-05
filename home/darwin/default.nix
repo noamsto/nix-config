@@ -5,6 +5,7 @@
 }: {
   imports = [
     ./aerospace.nix
+    ./chrome-claude.nix
     ./karabiner.nix
     ./nh.nix
     ./nix-access-tokens.nix

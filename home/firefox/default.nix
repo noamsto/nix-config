@@ -130,17 +130,18 @@
 
   # Meet links clicked inside Firefox never reach the desktop URL handler, so
   # External Application Button redirects those navigations to a native host
-  # that opens them in the Meet browser (Brave on macOS, Chromium on Linux).
+  # that opens them in the Meet browser (Google Chrome on macOS, Chromium on
+  # Linux).
   # The add-on's own helper (com.add0n.node) is an unmanaged Node install that
   # runs arbitrary commands; this stand-in speaks the same wire protocol but
   # ignores the requested command and only ever launches that browser on one
   # validated meet.google.com URL.
   meetBrowser =
     if isDarwin
-    then "Brave"
+    then "Google Chrome"
     else "Chromium";
   externalApplicationId = "{65b77238-bb05-470a-a445-ec0efe1d66c4}";
-  # LaunchServices rather than exec'ing the app binary, so Brave (not Firefox)
+  # LaunchServices rather than exec'ing the app binary, so Chrome (not Firefox)
   # is the responsible process for its camera/mic grants.
   meetLauncher =
     if isDarwin
@@ -200,7 +201,7 @@
             reply({"code": 1, "stdout": "", "stderr": "refused: not an https://meet.google.com URL"})
         else:
             subprocess.Popen(
-                [LAUNCHER, ${lib.optionalString isDarwin ''"-b", "com.brave.Browser", ''}url],
+                [LAUNCHER, ${lib.optionalString isDarwin ''"-b", "com.google.Chrome", ''}url],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
