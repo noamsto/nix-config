@@ -13,12 +13,14 @@
       ${paletteEnv.exports}
       export THEME_APPLY_PLATFORM=macos
 
-      # launchd runs this agent with its minimal default PATH (no /opt/homebrew),
-      # so update_kitty's `kitty @` client — the Homebrew cask, not nixpkgs, per
-      # home/terminal/kitty/default.nix — wouldn't be found otherwise. Appended,
-      # not prepended: /opt/homebrew/bin is group-writable, so putting it first
-      # would let a stray `brew install jq` shadow the pinned runtimeInputs.
-      export PATH="$PATH:/opt/homebrew/bin"
+      # launchd runs this agent with its minimal default PATH, so update_kitty's
+      # `kitty @` client wouldn't be found otherwise: kitty.app is installed by
+      # the host, not nixpkgs (home/terminal/kitty/default.nix), with its CLI in
+      # /opt/homebrew/bin (the cask) or /usr/local/bin (the host's kitty-bidi
+      # shims). Appended, not prepended: /opt/homebrew/bin is group-writable, so
+      # putting it first would let a stray `brew install jq` shadow the pinned
+      # runtimeInputs.
+      export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 
       # shellcheck source=/dev/null
       source "${paletteEnv.libScript}"
