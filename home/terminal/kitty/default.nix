@@ -254,6 +254,11 @@ in {
       "ctrl+shift+v" = "paste_from_clipboard";
       "ctrl+shift+minus" = "no_op";
       "shift+enter" = "send_text all \\e[13;2u";
+      # Hyper (⌥⌘, karabiner.nix) is WM-exclusive, but kitty's default ⌥⌘S
+      # toggles Secure Keyboard Entry, which persists across launches and
+      # pauses every Option and Hyper shortcut system-wide while kitty is
+      # focused.
+      "opt+cmd+s" = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin "no_op";
 
       # Using tmux instead
       "ctrl+shift+t" = "no_op";
