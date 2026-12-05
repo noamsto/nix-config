@@ -180,10 +180,13 @@
         };
 
         # The activated pi managed settings still carry compaction.modelOverrides.
-        pi-settings-activation = import ../home/ai/pi/settings-activation-check.nix {
-          inherit pkgs;
-          inherit (inputs.self.nixosConfigurations.example.config.home-manager.users.user.home.activation.piSettings) data;
-        };
+        pi-settings-activation = let
+          inherit (inputs.self.nixosConfigurations.example) config;
+        in
+          import ../home/ai/pi/settings-activation-check.nix {
+            inherit pkgs;
+            inherit (config.home-manager.users.${config.username}.home.activation.piSettings) data;
+          };
       };
 
     devShells.default = pkgs.mkShell {

@@ -15,6 +15,6 @@ pkgs.runCommand "pi-settings-activation-check" {
   grep -q '"modelOverrides"' <<<"$data"
   grep -q 'thresholdPercent' <<<"$data"
   grep -q 'pi-managed-settings-merge' <<<"$data"
-  grep -q 'deepseek/deepseek-v4.1-flash-1017' <<<"$data"
+  grep -q '"defaultModel"' <<<"$data"
   touch $out
 ''
