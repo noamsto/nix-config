@@ -234,12 +234,12 @@
         kittyBidi.enable = lib.mkOption {
           type = lib.types.bool;
           default = false;
-          description = "Use the noamsto/kitty gpu fork (bidi support) as the system `kitty` instead of stock kitty, with `KITTY_BIDI=1` set. Linux hosts with a desktop only; ignored elsewhere.";
+          description = "Use the noamsto/kitty gpu fork (bidi support) as the system `kitty` instead of stock kitty, with `KITTY_BIDI=1` set. Linux hosts with a desktop, and darwin, where the host installs the fork's kitty.app itself; ignored elsewhere.";
         };
         bidiShell.enable = lib.mkOption {
           type = lib.types.bool;
           default = false;
-          description = "Make fish send the terminal bidi mode (`CSI 8 h`, `CSI ? 2501 h`) on every prompt inside tmux, so a kitty-bidi client attached on another machine (tmux-og's remote mirror) tracks it per pane. Installs nothing and adds no prompt marks; needs no desktop. Implied by `kittyBidi.enable` on Linux desktop hosts.";
+          description = "Make fish send the terminal bidi mode (`CSI 8 h`, `CSI ? 2501 h`) on every prompt inside tmux, so a kitty-bidi client attached on another machine (tmux-og's remote mirror) tracks it per pane. Installs nothing and adds no prompt marks; needs no desktop. Implied by `kittyBidi.enable` wherever that applies.";
         };
         remoteHosts = lib.mkOption {
           type = lib.types.listOf lib.types.str;
