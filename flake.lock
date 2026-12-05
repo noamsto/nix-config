@@ -2809,11 +2809,11 @@
         "tmux-upstream": "tmux-upstream_2"
       },
       "locked": {
-        "lastModified": 1796476317,
-        "narHash": "sha256-XDOXvnjJGy9LD2fowMF+StP664mPQ+GorC7+GrB3l8g=",
+        "lastModified": 1796492589,
+        "narHash": "sha256-bBYYPSKDaegOBDOJ12lYhq6a0b+kxg5AnldkUXYvuhk=",
         "owner": "noamsto",
         "repo": "tmux-og",
-        "rev": "5f4b8ecbc3bbe7bc1b4ea09bb8c66f38fcb0ea6d",
+        "rev": "d172815a1aa0f9ff8c5f4b31237e3cc2b2711c82",
         "type": "github"
       },
       "original": {
