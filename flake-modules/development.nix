@@ -48,6 +48,9 @@
         # Direct bats regression suite for the pi openrouter auth.json upsert script.
         pi-openrouter-auth = import ../home/ai/pi/openrouter-auth-check.nix {inherit pkgs;};
 
+        # Merge unit tests for the pi managed-settings modelOverrides block.
+        pi-model-overrides = import ../home/ai/pi/model-overrides-check.nix {inherit pkgs;};
+
         # Unit tests of the flake-update bot's pin selection and failure-to-attr
         # logic; the two cascade config files and flake.lock are copied in for the
         # config test.
@@ -174,6 +177,12 @@
         agent-deploy-eval = import ../nixos/services/agent-deploy-eval-check.nix {
           inherit pkgs;
           inherit (inputs.self.nixosConfigurations) example;
+        };
+
+        # The activated pi managed settings still carry compaction.modelOverrides.
+        pi-settings-activation = import ../home/ai/pi/settings-activation-check.nix {
+          inherit pkgs;
+          inherit (inputs.self.nixosConfigurations.example.config.home-manager.users.user.home.activation.piSettings) data;
         };
       };
 

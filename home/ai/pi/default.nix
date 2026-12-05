@@ -219,7 +219,11 @@
       if isLocalServer
       then "Qwen3.8-Flash-Next-Strata"
       else "deepseek/deepseek-v4.1-flash-1017";
+    compaction.modelOverrides = modelOverrides.modelOverrides;
   };
+
+  modelOverrides = import ./model-overrides.nix {inherit lib;};
+  piMergeJq = pkgs.writeText "pi-managed-settings-merge.jq" modelOverrides.mergeJq;
 in {
   assertions = [
     {
@@ -284,9 +288,12 @@ in {
     activation.piSettings = lib.hm.dag.entryAfter ["writeBoundary"] ''
       settings="$HOME/.pi/agent/settings.json"
       managed='${builtins.toJSON managedSettings}'
-      if [ -f "$settings" ] && ! ${lib.getExe pkgs.jq} -e --argjson m "$managed" '(. + $m) == .' "$settings" >/dev/null; then
-        run ${lib.getExe pkgs.jq} --argjson m "$managed" '. + $m' "$settings" \
-          | run ${pkgs.moreutils}/bin/sponge "$settings"
+      if [ -f "$settings" ]; then
+        old=$(${lib.getExe pkgs.jq} -S . "$settings")
+        new=$(${lib.getExe pkgs.jq} -S -f ${piMergeJq} --argjson m "$managed" "$settings")
+        if [ "$old" != "$new" ]; then
+          printf '%s\n' "$new" | run ${pkgs.moreutils}/bin/sponge "$settings"
+        fi
       fi
     '';
 
