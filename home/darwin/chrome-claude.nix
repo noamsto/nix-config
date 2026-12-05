@@ -38,7 +38,7 @@
 
       # link_manifest <file>: link Chrome's copy into this data dir, or drop a stale link.
       link_manifest() {
-        file=$1
+        local file=$1
         if [ -e "$chrome_hosts/$file" ]; then
           ln -sfn "$chrome_hosts/$file" "$hosts/$file"
         else
