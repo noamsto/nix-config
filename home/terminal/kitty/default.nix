@@ -9,8 +9,8 @@
   inherit (config.theme) palette;
   kittyBidi =
     osConfig.nix-config.terminal.kittyBidi.enable
-    && pkgs.stdenv.hostPlatform.isLinux
-    && osConfig.desktop.isEnabled;
+    && (pkgs.stdenv.hostPlatform.isDarwin
+      || (pkgs.stdenv.hostPlatform.isLinux && osConfig.desktop.isEnabled));
   bidiShell = osConfig.nix-config.terminal.bidiShell.enable || kittyBidi;
 
   baseTmux = options.programs.tmux-og.tmuxPackage.default;
@@ -83,8 +83,9 @@ in {
 
   terminal.kittyBidi.prompt = kittyBidi;
 
-  # The kitty wrapper from the fork sets KITTY_BIDI, so the sequences only go to the
-  # fork; stock kitty and other terminals never receive them.
+  # The kitty wrapper from the fork sets KITTY_BIDI (on darwin, where the app is
+  # launched without that wrapper, kitty.conf's `env` does), so the sequences only
+  # go to the fork; stock kitty and other terminals never receive them.
   #
   # Inside tmux the mode goes to the pane unconditionally (`bidiShell`: on for
   # `bidiShell.enable` or kittyBidi): the fork tracks the mode per pane and
@@ -147,10 +148,11 @@ in {
 
   programs.kitty = {
     enable = true;
-    # darwin takes the binary from the Homebrew cask so its TCC grants survive
-    # version bumps — rationale in the Mac host config (private flake). The cask's `binary` stanza
-    # keeps kitty/kitten on PATH. Linux has no TCC, so it uses nixpkgs, or the
-    # bidi fork when kittyBidi is on.
+    # darwin installs kitty.app at a fixed path (the Homebrew cask, or the fork's
+    # app re-signed by the host when kittyBidi is on) so its TCC grants survive
+    # version bumps — rationale in the Mac host config (private flake), which
+    # also puts kitty/kitten on PATH. Linux has no TCC, so it uses nixpkgs, or
+    # the bidi fork when kittyBidi is on.
     package =
       if pkgs.stdenv.hostPlatform.isDarwin
       then null
@@ -163,6 +165,7 @@ in {
       include ${config.xdg.configHome}/kitty/themes/${palette.dark.name}.conf
     '';
     settings = {
+      env = lib.mkIf (kittyBidi && pkgs.stdenv.hostPlatform.isDarwin) "KITTY_BIDI=1";
       background_opacity = "0.92";
       dynamic_background_opacity = true;
 

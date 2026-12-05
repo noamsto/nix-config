@@ -1,5 +1,6 @@
 {
   lib,
+  stdenv,
   kitty,
   fetchFromGitHub,
   buildGo126Module,
@@ -42,6 +43,8 @@
       ++ [
         fribidi
         brotli
+      ]
+      ++ lib.optionals stdenv.hostPlatform.isLinux [
         libxrender
         vulkan-headers
       ];
@@ -49,7 +52,7 @@
     # The fork's gpu/ drivers dlopen bare sonames, which do not resolve on NixOS.
     postPatch =
       old.postPatch
-      + ''
+      + lib.optionalString stdenv.hostPlatform.isLinux ''
         substituteInPlace gpu/vulkan/driver.c \
           --replace-fail 'libvulkan.so.1' '${lib.getLib vulkan-loader}/lib/libvulkan.so.1'
         substituteInPlace gpu/opengl/egl.c \

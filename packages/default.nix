@@ -6,7 +6,8 @@
     voxtype-gemini = pkgs.callPackage ./voxtype-gemini {inherit silero-vad;};
   in {
     # linear-cli ships prebuilt binaries for both linux and darwin, and the pi
-    # extensions are portable npm packages, so both live outside the Linux-only
+    # extensions are portable npm packages, and kitty-bidi builds a kitty.app on
+    # darwin, so these live outside the Linux-only
     # guard below and build on every system.
     #
     # The rest are Linux-only (claude-squad, …). Guarding them keeps
@@ -17,6 +18,8 @@
         gh-repo-defaults = pkgs.callPackage ./gh-repo-defaults {};
         heebo-sans-hebrew = pkgs.callPackage ./heebo-sans-hebrew.nix {};
         linear-cli = pkgs.callPackage ./linear-cli.nix {};
+        kitty-bidi = pkgs.callPackage ./kitty-bidi {};
+        kitty-bidi-unwrapped = (pkgs.callPackage ./kitty-bidi {}).unwrapped;
         lock-commit = pkgs.callPackage ./lock-commit.nix {};
         inherit pi-bolt;
         inherit (piExtensions) pi-lens pi-vim pi-web-access rpiv-todo;
@@ -36,8 +39,6 @@
       // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
         claude-squad = pkgs.callPackage ./claude-squad {};
         halo-wlan0-suspend-repro = pkgs.callPackage ./halo-wlan0-suspend-repro {};
-        kitty-bidi = pkgs.callPackage ./kitty-bidi {};
-        kitty-bidi-unwrapped = (pkgs.callPackage ./kitty-bidi {}).unwrapped;
         sherpa-dictate = pkgs.callPackage ./sherpa-dictate {inherit silero-vad voxtype-gemini;};
         inherit voxtype-gemini;
         inherit (pkgs) ytm-rs;
