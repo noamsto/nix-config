@@ -209,6 +209,7 @@
   "syntaxHighlightingDisabled": false,
   "alwaysThinkingEnabled": true,
   "effortLevel": "high",
+  "autoCompactWindow": 400000,
   "skipWorkflowUsageWarning": true,
   "theme": "auto",
   "editorMode": "vim",
