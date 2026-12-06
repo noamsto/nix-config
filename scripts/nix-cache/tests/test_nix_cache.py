@@ -878,6 +878,9 @@ class LookupTest(unittest.TestCase):
     def test_upstream_before_local(self):
         self.assertEqual(self.kind(remote=["https://up.example"], local=True), "upstream")
 
+    def test_nowhere_but_local_is_local(self):
+        self.assertEqual(self.kind(local=True), "local")
+
     def test_cachix_only_path_is_absent(self):
         self.assertEqual(
             self.kind(remote=["https://retired.cachix.org"]), "absent"
