@@ -1,0 +1,32 @@
+direction: down
+
+classes: {
+  warn: {style: {stroke: "#C62828"; stroke-width: 2}}
+  ext: {style: {stroke: "#E65100"; stroke-width: 2; stroke-dash: 3}}
+}
+
+schedule: "cache-gc.yml schedule\n--warn-over-limit"
+
+mark: "mark()\neval roots.json, walk" {
+  lookup: "lookup()\nR2 → upstreams → local"
+  fetch: "fetch_text()\n4 tries, then FetchError"
+  lookup -> fetch
+}
+
+upstream: "install.determinate.systems\n(third-party)" {class: ext}
+abort504: "gc aborted\n(run 47382193000)" {class: warn}
+
+list: "list_objects()\nrclone lsjson -R" {
+  head: "1 HEAD per object\nfor MimeType\n19157 × ~210 ms" {class: warn}
+}
+
+plan: "plan_gc()\n807 live of 11226 narinfos"
+green: "over 60%: ::warning::\nexit 0, run green" {class: warn}
+
+schedule -> mark
+mark.fetch -> upstream: GET narinfo
+upstream -> mark.fetch: "504" {class: warn}
+mark.fetch -> abort504: FetchError escapes lookup {class: warn}
+mark -> list: live set
+list -> plan: "4029 s listing"
+plan -> green: over_limit + warn flag
