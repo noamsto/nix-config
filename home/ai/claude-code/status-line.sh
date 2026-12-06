@@ -164,7 +164,7 @@ fi
 ctx_den=$ctx_size
 if ((ac_off == 0)); then
   if ((ctx_est > 0)); then
-    ctx_den=$ctx_est
+    ctx_den=$((ctx_est < ctx_size ? ctx_est : ctx_size))
   elif [[ -n $env_win ]]; then
     ctx_den=$((env_win < ctx_size ? env_win : ctx_size))
   elif ((ctx_size >= 1000000)); then

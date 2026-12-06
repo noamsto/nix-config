@@ -308,6 +308,25 @@ _assert_no_marker() { [[ $output != *"no-ac"* ]]; }
   [[ $output == *"no-ac"* ]]
 }
 
+@test "estimated window is capped to the model window" {
+  export CTX_SIZE=200000 USAGE='{"input_tokens":80000}'
+  run _ctx 39
+  [[ $output == *"80k/200k"* ]]
+}
+
+@test "user settings fall back to HOME/.claude without CLAUDE_CONFIG_DIR" {
+  unset CLAUDE_CONFIG_DIR
+  _settings "$HOME/.claude/settings.json" '{"autoCompactEnabled": false}'
+  run _ctx
+  [[ $output == *"no-ac"* ]]
+}
+
+@test "project settings are skipped when the payload has no project dir" {
+  _settings "$PROJ/.claude/settings.json" '{"autoCompactEnabled": false}'
+  NO_PROJ='' run _ctx
+  _assert_no_marker
+}
+
 @test "autoCompactEnabled false in .claude.json marks no-ac" {
   _settings "$CLAUDE_CONFIG_DIR/.claude.json" '{"autoCompactEnabled": false}'
   run _ctx
