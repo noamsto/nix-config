@@ -55,7 +55,7 @@
       elif [ "$1" -eq 0 ]; then record success "$1"
       else record failed "$1"; fi' EXIT
     # Without these the EXIT trap sees the last command's 0 after a signal;
-    # launchd stops a job with SIGTERM.
+    # a stopped job's run is signalled through launchd's process-group cleanup.
     trap 'exit 143' TERM
     trap 'exit 130' INT
     trap 'exit 129' HUP

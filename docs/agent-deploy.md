@@ -312,10 +312,11 @@ A run writes `STATE=running` first, then replaces it with a final state:
 or rollback held the shared lock (exit 75): nothing was switched, retry when
 idle. It is not a final failure.
 
-A run stopped by SIGTERM, SIGINT or SIGHUP records `STATE=failed` with
-`EXIT_STATUS` 143, 130 or 129. A SIGKILLed run cannot record anything: it
-leaves `STATE=running` with a `PID` that no longer exists. Such a record is
-stale and does not block a new run.
+A run stopped by launchd (for example a plist-changing activation unloading
+it) ends either as `STATE=failed` with `EXIT_STATUS=143` (if launchd's
+process-group cleanup sends SIGTERM) or as a stale `running` record with a
+dead `PID` (SIGKILL). Which one happens on macOS is unverified; both read as
+not-success to the poller. A stale record does not block a new run.
 
 1. Wait, with a timeout, while the run is in flight: `STATE=running` and
    `ps -p "$PID"` succeeds (`ps` works for any user). A `running` record whose
@@ -328,10 +329,11 @@ stale and does not block a new run.
 4. Poll, with the same timeout, until `RUN_ID` differs from the recorded one
    and the run is no longer in flight.
 5. Only then read `STATE` and `EXIT_STATUS`, from the same copy of the record
-   that ended the poll.
+   that ended the poll. If the PID was found dead, re-read the record once and
+   use that copy (the run writes its final record before it exits).
 
 If no new record appears before the timeout, launchd could not exec the
-program. If the record stays `running` with a dead PID, the run was SIGKILLed.
+program. If the record stays `running` with a dead PID, the run was killed.
 Check `launchctl print system/<label>` (the last exit code) and the log.
 
 The example exits 3 on timeout (in flight before the kickstart or still running
@@ -367,7 +369,12 @@ while :; do
   pid=$(printf '%s\n' "$rec" | sed -n 's/^PID=//p')
   state=$(printf '%s\n' "$rec" | sed -n 's/^STATE=//p')
   if [ -n "$run_id" ] && [ "$run_id" != "$before" ]; then
-    if [ "$state" != running ] || ! ps -p "$pid" >/dev/null 2>&1; then
+    if [ "$state" != running ]; then
+      break
+    fi
+    if ! ps -p "$pid" >/dev/null 2>&1; then
+      rec=$(cat "$record" 2>/dev/null)
+      state=$(printf '%s\n' "$rec" | sed -n 's/^STATE=//p')
       break
     fi
   fi
@@ -454,8 +461,9 @@ Accepted, and mostly owner decisions:
 - **Plist-changing releases.** A release that changes either plist (label, log
   path, a new key), or removes the daemons by disabling the feature, makes
   nix-darwin `launchctl unload` the running job during its own activation: the
-  run is stopped (SIGTERM records `STATE=failed`, `EXIT_STATUS=143`; a SIGKILL
-  leaves a stale `running` record), leaving a half-activated system and no undo
+  run is stopped (`STATE=failed` with `EXIT_STATUS=143` if the process-group
+  cleanup sends SIGTERM, a stale `running` record if SIGKILL; which one is
+  unverified, both read as not-success to the poller), leaving a half-activated system and no undo
   record. Apply such a release with a manual switch.
 - **sudoers last match wins.** A host's own drop-in that sorts after
   `nix-config-agent-deploy` and grants the owner a password rule for `ALL`
