@@ -925,16 +925,20 @@ class LookupTest(unittest.TestCase):
         })
         self.assertEqual((kind, info), ("unavailable", None))
 
-    def test_upstream_error_then_local_is_local(self):
-        (kind, _), _ = self.lookup2(
-            {
-                "https://r2.example": None,
-                "https://up1.example": nc.FetchError("up1: HTTP Error 504"),
-                "https://up2.example": None,
-            },
-            local=True,
-        )
-        self.assertEqual(kind, "local")
+    def test_upstream_error_wins_over_local(self):
+        local_calls = []
+
+        def local_fake(hash_):
+            local_calls.append(hash_)
+            return nc.parse_narinfo(narinfo_text("a"))
+
+        def fetch(url):
+            if url.startswith("https://up1.example"):
+                raise nc.FetchError("up1: HTTP Error 504")
+
+        result = nc.lookup(H["a"], self.CACHES2, fetch=fetch, local=local_fake)
+        self.assertEqual(result, ("unavailable", None))
+        self.assertEqual(local_calls, [])
 
     def test_r2_error_propagates(self):
         with self.assertRaises(nc.FetchError):
@@ -1320,6 +1324,32 @@ class CmdPushTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(H["h"], err)
 
+    def test_upstream_error_fails_the_push_even_when_local(self):
+        def fetch_text(url):
+            if url.startswith("https://up.example"):
+                raise nc.FetchError(f"{url}: HTTP Error 504: Gateway Time-out")
+
+        def local_fake(hash_):
+            return nc.parse_narinfo(narinfo_text("h"))
+
+        # lookup binds fetch and local as defaults at definition time
+        with mock.patch.object(nc.lookup, "__defaults__", (fetch_text, local_fake)):
+            code, _, err = self.run_push(
+                self.args(no_build_pins=True),
+                load_caches=lambda root: CACHES,
+                public_key_of=lambda key: CACHES.public_key,
+                eval_pins=lambda selectors, flake=".": {
+                    "sel": f"/nix/store/{base('h')}"
+                },
+                eval_roots=lambda selectors, flake=".": [],
+                fetch_text=fetch_text,
+                realise=self.unreachable("realise"),
+                stage=self.unreachable("stage"),
+                upload=self.unreachable("upload"),
+            )
+        self.assertEqual(code, 1)
+        self.assertIn(H["h"], err)
+
 
 class GcCommandTest(unittest.TestCase):
     def args(self, **over):
@@ -1449,9 +1479,10 @@ class GcCommandTest(unittest.TestCase):
         ]
         flags = []
         for body in re.findall(r"\$\{\{(.*?)\}\}", line):
-            match = re.search(r"github\.event_name == 'schedule' && '(--[a-z-]+)'", body)
-            if match:
-                flags.append(match.group(1))
+            # Dispatch-input flags are absent on a scheduled run
+            if re.fullmatch(r"\s*inputs\.\w+ && '--[a-z-]+' \|\| ''\s*", body):
+                continue
+            flags += re.findall(r"'(--[a-z-]+)'", body)
         literal = re.sub(r"\$\{\{.*?\}\}", "", line)
         tokens = literal.split("nix_cache.py gc", 1)[1].split()
         parsed = vars(nc.build_parser().parse_args(["gc", *tokens, *flags]))
@@ -1535,6 +1566,8 @@ class GcCommandTest(unittest.TestCase):
         self.assertEqual(code, 1)
         errors = [ln for ln in out.splitlines() if ln.startswith("::error::gc aborted:")]
         self.assertTrue(any(base("c") in ln for ln in errors), errors)
+        self.assertTrue(any("lookup failed on a cache" in ln for ln in errors), errors)
+        self.assertNotIn("reference found on no cache", out)
         self.assertEqual(deletes, [])
 
     def test_plan_counters_print_on_an_over_limit_abort(self):

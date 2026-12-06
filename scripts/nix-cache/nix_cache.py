@@ -185,8 +185,9 @@ def local_path_info(hash_):
 
 def lookup(hash_, caches, fetch=fetch_text, local=local_path_info):
     # An R2 error stays fatal: R2 is the store being collected, so a path whose
-    # R2 status is unknown cannot be ruled out as live. An upstream error is
-    # never "absent": that would count a path as dead that the upstream may serve.
+    # R2 status is unknown cannot be ruled out as live. An upstream error makes
+    # the path unknown, never absent (the upstream may serve it) and never local
+    # (push would upload a path an upstream already serves).
     text = fetch(f"{caches.r2_url.rstrip('/')}/{hash_}.narinfo")
     if text is not None:
         return "r2", parse_narinfo(text)
@@ -200,10 +201,12 @@ def lookup(hash_, caches, fetch=fetch_text, local=local_path_info):
             continue
         if text is not None:
             return "upstream", parse_narinfo(text)
+    if errored:
+        return "unavailable", None
     info = local(hash_)
     if info is not None:
         return "local", info
-    return ("unavailable" if errored else "absent"), None
+    return "absent", None
 
 
 def walk(root_paths, lookup_fn, max_workers=MAX_CONCURRENCY):
