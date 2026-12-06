@@ -74,6 +74,13 @@ in {
           # ssh reads the key file itself and never contacts the 1Password agent.
           IdentityAgent = "none";
         };
+
+      # ServerAliveInterval drops a master left dead by suspend or a network change.
+      "halo" = {
+        ControlMaster = "auto";
+        ControlPersist = "10m";
+        ServerAliveInterval = 30;
+      };
     };
   };
 
