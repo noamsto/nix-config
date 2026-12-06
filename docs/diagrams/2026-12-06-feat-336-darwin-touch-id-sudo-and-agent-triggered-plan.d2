@@ -1,0 +1,27 @@
+direction: down
+
+caller: "owner or agent" {shape: person}
+sudo: "sudoers.d/nix-config-agent-deploy\nexact argv, NOPASSWD" {class: good}
+launchd: "launchctl kickstart\nsystem/org.nix-config.deploy[-rollback]"
+
+daemon: "root launchd daemon (darwin/agent-deploy.nix)" {
+  direction: down
+  plist: "plist: /bin/bash + /etc launcher\nno store paths" {class: good}
+  launcher: "/etc/nix-config-deploy/*\nruns store script as child" {class: good}
+  script: "agent-deploy-scripts.nix\nlock, app probe, outcome record" {class: good}
+  plist -> launcher -> script
+}
+
+rebuild: "darwin-rebuild switch --flake\n<pinned flake>#<host>"
+undo: "undo once: --switch-generation\nbound to recorded store paths"
+
+lib: "lib/agent-deploy.nix\nshared flake/host predicates" {class: good}
+nixos: "nixos/services/agent-deploy.nix"
+
+caller -> sudo: "sudo -n"
+sudo -> launchd: "as root"
+launchd -> daemon.plist
+daemon.script -> rebuild: deploy
+daemon.script -> undo: rollback
+lib -> nixos
+lib -> daemon.script: "eval-time assertions" {style.stroke-dash: 3}
