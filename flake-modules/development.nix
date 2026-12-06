@@ -12,7 +12,9 @@
     lib,
     system,
     ...
-  }: {
+  }: let
+    exampleDarwin = inputs.nix-darwin.lib.darwinSystem {modules = [(import ../hosts/example-darwin {inherit (inputs) self;})];};
+  in {
     # Match the hosts' pkgs: devShell tools sit first on PATH, so a stock build
     # here (e.g. nom) would shadow the patched system one.
     _module.args.pkgs = import inputs.nixpkgs {
@@ -178,6 +180,13 @@
           inherit pkgs;
           inherit (inputs.self.nixosConfigurations) example;
         };
+
+        # The darwin example host with the agent deploy trigger enabled: option
+        # assertions, daemons, launchers and the sudoers drop-in.
+        darwin-agent-deploy-eval = import ../darwin/agent-deploy-eval-check.nix {inherit pkgs exampleDarwin;};
+
+        # Runs the darwin deploy and rollback scripts against a fake profile tree.
+        darwin-agent-deploy-scripts = import ../darwin/agent-deploy-scripts-check.nix {inherit pkgs;};
 
         # The activated pi managed settings still carry compaction.modelOverrides.
         pi-settings-activation = let

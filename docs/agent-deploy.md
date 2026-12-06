@@ -234,3 +234,206 @@ Accepted, and mostly owner decisions:
 - The real `nixos-rebuild --flake` honours the flake's `nixConfig` only with
   `accept-flake-config`; the module leaves it at the default (false), so the
   flake cannot add trusted substituters or post-build hooks.
+
+## darwin
+
+The same option set works on nix-darwin hosts, with a different trigger:
+launchd daemons started through a narrow sudo rule instead of polkit. The
+caller still chooses only *when*; flake and host are literals fixed at eval
+time, and the deployed code is the remote default branch at that moment. This
+repo never enables it; the host does.
+
+```nix
+nix-config.deploy.agentTrigger = {
+  enable = true;
+  flake = "github:example/nix-config"; # consuming flake, remote ref only
+  user = "owner"; # the account sudo lets run the two triggers
+  # host = ...;  # darwinConfigurations attr; defaults to networking.hostName
+};
+```
+
+`user` is the owner (normally), not a dedicated account. `host` is the
+`darwinConfigurations` attribute, and must be set when `networking.hostName` is
+null (eval fails on the host assertion otherwise). The flake ref, host and user
+are validated at eval time by the same rules as NixOS.
+
+It installs two root launchd daemons that run only when kickstarted (no
+`KeepAlive`, `RunAtLoad`, timer, watch path or socket):
+
+| label | runs |
+| --- | --- |
+| `org.nix-config.deploy` | `darwin-rebuild switch --flake <flake>#<host> --refresh --no-update-lock-file` |
+| `org.nix-config.deploy-rollback` | undo of the agent's last deploy: switch back to the generation before it |
+
+The triggers, run as the configured `user`:
+
+```sh
+sudo -n /bin/launchctl kickstart system/org.nix-config.deploy
+sudo -n /bin/launchctl kickstart system/org.nix-config.deploy-rollback
+```
+
+A drop-in, `/etc/sudoers.d/nix-config-agent-deploy`, lets `user` run exactly
+these two argv lines as root without a password. `-k` (kill and restart a run),
+any other verb, label or domain, and any extra argument stay denied.
+`kickstart` is asynchronous: it returns once launchd has accepted the job, not
+when the deploy ends, so always poll the outcome record below.
+
+### Why root, and no trigger account
+
+Starting a job in launchd's `system` domain needs euid 0, and macOS has no
+polkit to grant one verb on one unit to a user. A dedicated account would need
+a second privilege hop (another sudo rule or a setuid helper) that adds surface
+and confines nothing. Sudo with an exact argv is the narrowest gate available;
+root only ever runs `/bin/launchctl` with that fixed argv, and launchd then runs
+the plist's fixed `ProgramArguments` with the plist's environment, never the
+caller's. The module creates no account.
+
+The NixOS trusted-user assertion does not apply: the caller is the owner, whom
+this repo makes a Nix trusted user on darwin (`darwin/base.nix`), and the runas
+side is root running only `launchctl`. That is a residual risk, below.
+
+### Outcome record and polling
+
+Each daemon writes its outcome to `/var/run/nix-config-deploy/<label>`
+(world-readable, cleared at boot, replaced atomically):
+
+```text
+RUN_ID=<unique per run>
+STATE=running
+EXIT_STATUS=
+```
+
+A run writes `STATE=running` first, then replaces it with a final state:
+`success` (`EXIT_STATUS=0`), `failed`, or `busy`. `busy` means another deploy
+or rollback held the shared lock (exit 75): nothing was switched, retry when
+idle. It is not a final failure.
+
+1. Wait, with a timeout, until `STATE` is not `running` (no file: idle).
+2. Record `RUN_ID` (empty when there is no file).
+3. `sudo -n /bin/launchctl kickstart system/<label>`. A non-zero exit means
+   sudo refused it (wrong argv, or a password prompt that `-n` turned into a
+   failure): nothing started.
+4. Poll, with the same timeout, until `RUN_ID` differs from the recorded one
+   and `STATE` is final.
+5. Only then read `STATE` and `EXIT_STATUS`.
+
+If no new record appears before the timeout, launchd could not exec the
+program, or the run was killed mid-way and left `running` behind. Check
+`launchctl print system/<label>` (the last exit code)
+and the log.
+
+The example exits 3 on timeout (busy before the kickstart or still running
+after it), 4 when sudo refuses the kickstart, 75 for `busy`, 1 for `failed`,
+and 0 for `success`. There is no cancelled-job case as on NixOS. Set `label` to
+`org.nix-config.deploy-rollback` for a rollback.
+
+```sh
+label=org.nix-config.deploy
+record=/var/run/nix-config-deploy/$label
+field() { sed -n "s/^$1=//p" "$record" 2>/dev/null; }
+running() { [ "$(field STATE)" = running ]; }
+
+deadline=$(($(date +%s) + 1800))
+while running; do
+  if [ "$(date +%s)" -gt "$deadline" ]; then
+    echo "$label busy" >&2
+    exit 3
+  fi
+  sleep 2
+done
+before=$(field RUN_ID)
+sudo -n /bin/launchctl kickstart "system/$label" || { echo "kickstart of $label refused" >&2; exit 4; }
+
+until [ -n "$(field RUN_ID)" ] && [ "$(field RUN_ID)" != "$before" ] && ! running; do
+  if [ "$(date +%s)" -gt "$deadline" ]; then
+    echo "timed out waiting for $label" >&2
+    exit 3
+  fi
+  sleep 5
+done
+
+case "$(field STATE)" in
+  success) exit 0 ;;
+  busy) echo "$label busy: retry when idle" >&2; exit 75 ;;
+  *) exit 1 ;;
+esac
+```
+
+### Differences from NixOS
+
+- A run that finds the lock held refuses with `busy` instead of waiting, so the
+  record is unambiguous. A kickstart of a label that is already running is a
+  no-op; poll step 1 waits that run out instead of joining it.
+- Rollback binds the same way as NixOS (see [Rollback](#rollback)): the last
+  deploy run only, if it moved `/nix/var/nix/profiles/system`, once, bound to
+  store paths, any refusal deletes the record. It switches with
+  `darwin-rebuild --switch-generation`, never `--rollback`. The undo record is
+  at `/var/db/nix-config-deploy/undo` (root-only). Start it only when the
+  deploy is idle; a rollback that finds the lock held records `busy`.
+- Outcome comes from the record under `/var/run/nix-config-deploy/`, not from
+  `systemctl`; there is no blocking start.
+
+### Logs
+
+`/var/log/<label>.log` for each label (stdout and stderr). launchd creates it
+with its own mode; each run sets it to 0644, so the owner can read it.
+
+### Prerequisites
+
+The daemons run as root with `HOME=/var/root`, non-interactively, outside the
+GUI session.
+
+- Private `github:` flake: root needs its own access token in a root-owned file,
+  for example `/var/root/.config/nix/nix.conf`, mode 0600. Never `!include` a
+  file the owner can write: that hands the owner's account root's Nix
+  configuration. Never embed credentials in the flake URL.
+- `git+ssh://` refs: root needs an SSH key, and the git host's key must already
+  be in root's known_hosts.
+- Privacy gates. A kickstarted job does not inherit the terminal's App
+  Management or Full Disk Access grants, and nix-darwin's activation aborts
+  when it cannot update `/Applications/Nix Apps` or create or delete users.
+  Before building, the deploy probes each `/Applications/Nix Apps/*.app` and
+  refuses before the profile moves, logging `agent-deploy: cannot manage
+  /Applications/Nix Apps from a launchd daemon (App Management); switch
+  interactively or grant App Management to /bin/bash`. Its record ends
+  `STATE=failed`, with no undo recorded. Rollback runs the same probe; a
+  failing probe refuses and keeps the undo record, since the gate is transient.
+  Recognise a gate failure by that line, or by nix-darwin's own
+  `permission denied when trying to update apps` or user-permission message in
+  the log.
+- A host is deployable when it has no Nix-managed `.app` bundles in
+  `/Applications/Nix Apps` and the deploy creates or deletes no users. Otherwise
+  a change needs an interactive switch, or the owner grants App Management (and
+  Full Disk Access for user changes) to `/bin/bash`. That grant covers every
+  launchd job run through `/bin/bash`, a broadening the owner must accept, and
+  that it covers the launcher's children is unverified.
+- User changes have no pre-check: `darwin-rebuild` moves the profile before
+  `activate` runs its checks, so a user-permission abort leaves the profile on a
+  generation that never activated, and the deploy records an undo. After such a
+  failure kickstart the rollback. A config that creates or deletes users needs
+  an interactive switch.
+
+### Residual risks
+
+Accepted, and mostly owner decisions:
+
+- **Trusted owner.** The caller is a Nix trusted user on darwin, so the owner's
+  account, and any agent running as it, could already plant unsigned store paths
+  that a root switch then activates. Interactive switches already allow that;
+  the trigger lets an agent pick the moment. Narrowing `trusted-users` closes
+  it and is the consumer's call.
+- **Manual switch not locked.** A manual `darwin-rebuild switch` does not take
+  the lock; do not switch by hand while a deploy or rollback runs.
+- **Plist-changing releases.** A release that changes either plist (label, log
+  path, a new key), or removes the daemons by disabling the feature, makes
+  nix-darwin `launchctl unload` the running job during its own activation: a
+  half-activated system and no undo record. Apply such a release with a manual
+  switch.
+- **sudoers last match wins.** A host's own drop-in that sorts after
+  `nix-config-agent-deploy` and grants the owner a password rule for `ALL`
+  re-adds a prompt for the triggers. Keep such drop-ins sorting earlier.
+- **Touch ID.** Where the host enables Touch ID for sudo, an agent's interactive
+  `sudo` (anything but the two NOPASSWD commands) shows the owner a fingerprint
+  prompt; touch only for commands you started.
+- **The user chooses when, not what**, as D6 above: whoever can push to the
+  remote default branch can already ship code.

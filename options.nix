@@ -211,7 +211,7 @@
         enable = lib.mkOption {
           type = lib.types.bool;
           default = false;
-          description = "Whether to install the root-run deploy units that `user` may start without a password. The user can trigger a deploy but never choose what deploys: the flake ref and host are fixed by these options.";
+          description = "Whether to install the root-run deploy units that `user` may start without a password (on NixOS systemd units plus a polkit rule; on darwin two launchd daemons plus a sudo rule for their `launchctl kickstart`). The user can trigger a deploy but never choose what deploys: the flake ref and host are fixed by these options.";
         };
         flake = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
@@ -220,14 +220,17 @@
         };
         host = lib.mkOption {
           type = lib.types.str;
-          default = config.networking.hostName;
-          defaultText = lib.literalExpression "config.networking.hostName";
-          description = "NixOS configuration attribute the deploy unit switches to, fixed here so the triggering user cannot pick another host.";
+          default =
+            if config.networking.hostName == null
+            then ""
+            else config.networking.hostName;
+          defaultText = lib.literalExpression ''config.networking.hostName ("" when null, on darwin)'';
+          description = "NixOS or darwin configuration attribute (`nixosConfigurations`/`darwinConfigurations`) the deploy switches to, fixed here so the triggering user cannot pick another host.";
         };
         user = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = null;
-          description = "User allowed to start the deploy units without a password; required when enabled. Must not be a Nix trusted user, since a trusted Nix user can poison the store that the deploy builds from.";
+          description = "On NixOS the user polkit lets start the units; on darwin the user sudo lets run the two `launchctl kickstart` triggers without a password (normally the owner). Required when enabled. On NixOS it must not be a Nix trusted user, since a trusted Nix user can poison the store that the deploy builds from.";
         };
       };
       terminal = {
