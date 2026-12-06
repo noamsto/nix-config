@@ -1099,8 +1099,8 @@ def mark(jobs, lookup_fn, flake=".", phases=None):
     over every job. An absent root is a root found on no cache; walk does not
     expand it, so its closure is missing from the live set. An unavailable path
     had a cache error and no other source: it is not proven dead, and its
-    closure may be missing from the live set too. Roots are strict: an evaluation error
-    or a null attribute raises EvalError."""
+    closure may be missing from the live set too. Roots are strict: an
+    evaluation error or a null attribute raises EvalError."""
     phases = phases or Phases()
     selectors = sorted(
         {s for job in jobs.values() for s in job["pins"] + job["roots"]}
