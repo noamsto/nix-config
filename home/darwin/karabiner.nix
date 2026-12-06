@@ -10,6 +10,7 @@
     # `open` on the .app bundle registers it as a GUI app.
     y = "open ${pkgs.ytm-rs}/Applications/ytm-rs.app";
   };
+  screenshotArea = pkgs.callPackage ./screenshot-area.nix {};
 in
   # Karabiner-Elements (installed as a brew cask in the host module) provides the
   # one thing nix-darwin's keyboard remap can't: tap-vs-hold on Caps Lock.
@@ -19,8 +20,9 @@ in
   # Cmd+Alt (not Ctrl/Shift) so BOTH Ctrl and Shift stay free as differentiators —
   # letting AeroSpace mirror Hyprland exactly: Hyper+Ctrl = move window,
   # Hyper+Shift = cycle/move-to workspace (see aerospace.nix).
-  # Hyper+C/B/E/Y app-launch keys live here as shell_commands, and Hyper+S
-  # screenshot keys as remaps, so they work whatever window manager runs.
+  # Hyper+C/B/E/Y app-launch keys and Hyper+S (screenshot-area) live here as
+  # shell_commands, and Hyper+Shift+S / Hyper+V as remaps, so they work whatever
+  # window manager runs.
   #
   # NOTE: the whole karabiner.json is managed declaratively here. After the first
   # switch you must launch Karabiner-Elements once and grant Input Monitoring /
@@ -94,9 +96,9 @@ in
             }
             {
               # Screenshots on Hyper, standing in for Hyprland's Print (area) and
-              # Alt+Shift+S (menu): macOS's own ⌘⇧4 area capture (file plus an
-              # editable thumbnail) and ⌘⇧5 toolbar (capture modes, recording,
-              # save location).
+              # Alt+Shift+S (menu): screenshot-area (clipboard copy, then a
+              # save/edit notification) and macOS's ⌘⇧5 toolbar (capture modes,
+              # recording, save location).
               description = "Hyper + S / Hyper + Shift + S → screenshot area / toolbar";
               manipulators = [
                 {
@@ -105,12 +107,7 @@ in
                     key_code = "s";
                     modifiers.mandatory = ["left_command" "left_option"];
                   };
-                  to = [
-                    {
-                      key_code = "4";
-                      modifiers = ["left_command" "left_shift"];
-                    }
-                  ];
+                  to = [{shell_command = "${screenshotArea}/bin/screenshot-area";}];
                 }
                 {
                   type = "basic";
@@ -121,6 +118,25 @@ in
                   to = [
                     {
                       key_code = "5";
+                      modifiers = ["left_command" "left_shift"];
+                    }
+                  ];
+                }
+              ];
+            }
+            {
+              # Maccy's default popup hotkey is ⌘⇧C; remapping avoids a defaults write.
+              description = "Hyper + V → clipboard history (Maccy)";
+              manipulators = [
+                {
+                  type = "basic";
+                  from = {
+                    key_code = "v";
+                    modifiers.mandatory = ["left_command" "left_option"];
+                  };
+                  to = [
+                    {
+                      key_code = "c";
                       modifiers = ["left_command" "left_shift"];
                     }
                   ];
