@@ -184,12 +184,25 @@ def local_path_info(hash_):
 
 
 def lookup(hash_, caches, fetch=fetch_text, local=local_path_info):
-    sources = [("r2", caches.r2_url)]
-    sources += [("upstream", u) for u in caches.upstreams]
-    for kind, base in sources:
-        text = fetch(f"{base.rstrip('/')}/{hash_}.narinfo")
+    # An R2 error stays fatal: R2 is the store being collected, so a path whose
+    # R2 status is unknown cannot be ruled out as live. An upstream error makes
+    # the path unknown, never absent (the upstream may serve it) and never local
+    # (push would upload a path an upstream already serves).
+    text = fetch(f"{caches.r2_url.rstrip('/')}/{hash_}.narinfo")
+    if text is not None:
+        return "r2", parse_narinfo(text)
+    errored = False
+    for base in caches.upstreams:
+        try:
+            text = fetch(f"{base.rstrip('/')}/{hash_}.narinfo")
+        except FetchError as err:
+            print(f"upstream error, trying the next source: {err}")
+            errored = True
+            continue
         if text is not None:
-            return kind, parse_narinfo(text)
+            return "upstream", parse_narinfo(text)
+    if errored:
+        return "unavailable", None
     info = local(hash_)
     if info is not None:
         return "local", info
@@ -685,7 +698,12 @@ def cmd_push(args):
         return fetch_text(url)
 
     def lookup_fn(hash_):
-        return lookup(hash_, caches, fetch=fetch)
+        kind, info = lookup(hash_, caches, fetch=fetch)
+        if kind == "unavailable":
+            raise FetchError(
+                f"{hash_}: not on R2 and an upstream that might serve it failed"
+            )
+        return kind, info
 
     try:
         pins = eval_pins(job["pins"])
@@ -1007,7 +1025,16 @@ def apply_gc(plan, remote, rclone, env, relist):
 
 def list_objects(remote, rclone, env):
     proc = subprocess.run(
-        [rclone, "lsjson", "-R", "--files-only", "--use-server-modtime", remote],
+        [
+            rclone,
+            "lsjson",
+            "-R",
+            "--files-only",
+            "--use-server-modtime",
+            # Without it the S3 backend sends one HEAD per object for MimeType.
+            "--no-mimetype",
+            remote,
+        ],
         capture_output=True,
         text=True,
         env=env,
@@ -1068,10 +1095,12 @@ def fetch_narinfos(keys, base_url, fetch=fetch_text, max_workers=MAX_CONCURRENCY
 
 
 def mark(jobs, lookup_fn, flake=".", phases=None):
-    """(live hashes, pin hashes, reference holes, absent roots) over every job.
-    An absent root is a root found on no cache; walk does not expand it, so its
-    closure is missing from the live set. Roots are strict: an evaluation error
-    or a null attribute raises EvalError."""
+    """(live hashes, pin hashes, reference holes, absent roots, unavailable)
+    over every job. An absent root is a root found on no cache; walk does not
+    expand it, so its closure is missing from the live set. An unavailable path
+    had a cache error and no other source: it is not proven dead, and its
+    closure may be missing from the live set too. Roots are strict: an
+    evaluation error or a null attribute raises EvalError."""
     phases = phases or Phases()
     selectors = sorted(
         {s for job in jobs.values() for s in job["pins"] + job["roots"]}
@@ -1090,6 +1119,7 @@ def mark(jobs, lookup_fn, flake=".", phases=None):
     phases.done("eval", f"{len(selectors)} selectors")
 
     live, pin_hashes, holes, absent_roots = set(), set(), set(), set()
+    unavailable = set()
     walked = 0
     for job in jobs.values():
         pins = eval_pins(job["pins"], evaluate=results.__getitem__)
@@ -1105,12 +1135,14 @@ def mark(jobs, lookup_fn, flake=".", phases=None):
         for hash_, node in nodes.items():
             if node.kind == "r2":
                 live.add(hash_)
+            elif node.kind == "unavailable":
+                unavailable.add(node.name)
             elif node.kind == "absent" and node.parents:
                 holes.add(hash_)
             elif node.kind == "absent":
                 absent_roots.add(node.name)
     phases.done("walk", f"{walked} nodes")
-    return live | pin_hashes, pin_hashes, holes, absent_roots
+    return live | pin_hashes, pin_hashes, holes, absent_roots, unavailable
 
 
 def memoised(fn):
@@ -1143,7 +1175,7 @@ def cmd_gc(args):
     phases = Phases()
 
     try:
-        live, pin_hashes, holes, absent_roots = mark(
+        live, pin_hashes, holes, absent_roots, unavailable = mark(
             jobs,
             memoised(lambda hash_: lookup(hash_, caches, fetch=fetch_text)),
             # A bare name is a registry flake ref to nix; an absolute path is not.
@@ -1151,6 +1183,7 @@ def cmd_gc(args):
             phases=phases,
         )
         rclone = rclone_binary()
+        phases.done("rclone", "resolved")
         env = r2_env(args.r2_endpoint, args.secrets)
         remote = f"r2:{args.r2_bucket}"
 
@@ -1176,6 +1209,13 @@ def cmd_gc(args):
             f"{absent_names}"
         )
 
+    unavailable_names = ", ".join(sorted(unavailable))
+    if unavailable:
+        print(
+            "::warning::lookup failed on a cache that might serve it, its "
+            f"closure may be missing from the live set: {unavailable_names}"
+        )
+
     now = datetime.datetime.now(datetime.UTC)
     plan = plan_gc(
         objects, texts, live, pin_hashes, holes, args.force, now,
@@ -1199,14 +1239,24 @@ def cmd_gc(args):
         print(f"::error::gc aborted: {err}")
         return fail(str(err))
     if plan.abort_reason:
-        if plan.over_limit and args.warn_over_limit and not args.delete:
-            print(f"::warning::gc would abort: {plan.abort_reason}")
-            return 0
-        print(f"::error::gc aborted: {plan.abort_reason}")
+        if plan.over_limit:
+            print(
+                f"::error::gc aborted: {plan.abort_reason}; to review, dispatch "
+                "Cache GC with force (a dry run that prints the plan), then "
+                "with delete and force"
+            )
+        else:
+            print(f"::error::gc aborted: {plan.abort_reason}")
         print(f"listed {plan.retained_bytes} bytes")
         return 1
     if args.delete and absent_roots:
         print(f"::error::gc aborted: root on no cache (push pending or failed): {absent_names}")
+        return 1
+    if args.delete and unavailable:
+        print(
+            "::error::gc aborted: lookup failed on a cache (transient error), "
+            f"the live set may be incomplete: {unavailable_names}"
+        )
         return 1
 
     sizes = {o.key: o.size for o in objects}
@@ -1261,7 +1311,6 @@ def build_parser():
     p = sub.add_parser("gc", help="delete unreachable objects from R2")
     p.add_argument("--delete", action="store_true", help="delete; default is a dry run")
     p.add_argument("--force", action="store_true", help="allow deleting over 60%% of objects")
-    p.add_argument("--warn-over-limit", action="store_true", help="a dry run reports an over-limit plan as a warning, not a failure")
     p.add_argument("--flake-dir", default=".", help="checkout whose flake and roots.json gc evaluates")
     p.add_argument("--grace-days", type=float, default=3)
     p.add_argument("--budget-bytes", type=int, default=7 * 10**9)

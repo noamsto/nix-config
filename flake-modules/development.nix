@@ -64,11 +64,12 @@
           touch $out
         '';
 
-        # Unit tests of the R2 binary-cache tool; build.yml is copied in for the roots.json consistency test.
+        # Unit tests of the R2 binary-cache tool; build.yml and cache-gc.yml are copied in for the workflow consistency tests.
         nix-cache = pkgs.runCommand "nix-cache-tests" {nativeBuildInputs = [pkgs.python3];} ''
           cp -r ${../scripts/nix-cache} src
           chmod -R u+w src
           cp ${../.github/workflows/build.yml} src/build.yml
+          cp ${../.github/workflows/cache-gc.yml} src/cache-gc.yml
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover src
           touch $out
         '';

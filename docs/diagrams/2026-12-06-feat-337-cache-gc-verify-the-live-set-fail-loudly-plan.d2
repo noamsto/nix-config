@@ -1,0 +1,32 @@
+direction: down
+
+classes: {
+  good: {style: {stroke: "#2E7D32"; stroke-width: 2}}
+  ext: {style: {stroke: "#E65100"; stroke-width: 2; stroke-dash: 3}}
+}
+
+schedule: "cache-gc.yml schedule\nno --warn-over-limit\nPYTHONUNBUFFERED" {class: good}
+
+mark: "mark()\neval roots.json, walk\n+ unavailable set" {
+  lookup: "lookup()\nR2 error: fatal\nupstream error: next source" {class: good}
+  fetch: "fetch_text()\n4 tries, then FetchError"
+  lookup -> fetch
+}
+
+upstream: "install.determinate.systems\n(third-party)" {class: ext}
+verdict: "unavailable path\ndry run: ::warning::\ndelete run: abort" {class: good}
+
+rclone: "phase rclone\n(resolve binary)" {class: good}
+list: "list_objects()\nlsjson --no-mimetype\n~20 list GETs" {class: good}
+
+plan: "plan_gc()\n807 live of 11226 narinfos"
+red: "over 60%: ::error::\nexit 1, run red\nreview with force-only dry run" {class: good}
+
+schedule -> mark
+mark.fetch -> upstream: GET narinfo
+upstream -> mark.fetch: "504"
+mark.lookup -> verdict: no other source has it
+mark -> rclone: live set
+rclone -> list
+list -> plan: "seconds, not 67 min"
+plan -> red: over_limit
