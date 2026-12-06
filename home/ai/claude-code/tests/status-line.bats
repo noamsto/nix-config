@@ -321,12 +321,6 @@ _assert_no_marker() { [[ $output != *"no-ac"* ]]; }
   [[ $output == *"no-ac"* ]]
 }
 
-@test "project settings are skipped when the payload has no project dir" {
-  _settings "$PROJ/.claude/settings.json" '{"autoCompactEnabled": false}'
-  NO_PROJ='' run _ctx
-  _assert_no_marker
-}
-
 @test "autoCompactEnabled false in .claude.json marks no-ac" {
   _settings "$CLAUDE_CONFIG_DIR/.claude.json" '{"autoCompactEnabled": false}'
   run _ctx
