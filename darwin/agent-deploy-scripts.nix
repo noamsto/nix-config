@@ -44,7 +44,7 @@
     run_id="$(date +%s)-$$"
     record() {
       tmp=$(mktemp "${p.runDir}/.${label}.XXXXXX")
-      printf 'RUN_ID=%s\nSTATE=%s\nEXIT_STATUS=%s\n' "$run_id" "$1" "$2" > "$tmp"
+      printf 'RUN_ID=%s\nPID=%s\nSTATE=%s\nEXIT_STATUS=%s\n' "$run_id" "$$" "$1" "$2" > "$tmp"
       chmod 0644 "$tmp"
       mv -f "$tmp" "${p.runDir}/${label}"
     }
@@ -54,6 +54,11 @@
       if [ -n "$state_override" ]; then record "$state_override" "$1"
       elif [ "$1" -eq 0 ]; then record success "$1"
       else record failed "$1"; fi' EXIT
+    # Without these the EXIT trap sees the last command's 0 after a signal;
+    # launchd stops a job with SIGTERM.
+    trap 'exit 143' TERM
+    trap 'exit 130' INT
+    trap 'exit 129' HUP
 
     # Deploy and rollback must not switch concurrently. The lock is created
     # root-only (umask 077) so no other uid can open and hold it. A held lock
@@ -74,7 +79,7 @@
       for b in "${p.apps}"/*.app; do
         [ -d "$b" ] || continue
         if ! touch "$b/.DS_Store" 2>/dev/null; then
-          echo "agent-deploy: cannot manage /Applications/Nix Apps from a launchd daemon (App Management); switch interactively or grant App Management to /bin/bash" >&2
+          echo "agent-deploy: cannot manage /Applications/Nix Apps from a launchd daemon (App Management); switch interactively (see docs/agent-deploy.md, darwin prerequisites)" >&2
           return 1
         fi
       done

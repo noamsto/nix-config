@@ -281,16 +281,19 @@ when the deploy ends, so always poll the outcome record below.
 ### Why root, and no trigger account
 
 Starting a job in launchd's `system` domain needs euid 0, and macOS has no
-polkit to grant one verb on one unit to a user. A dedicated account would need
-a second privilege hop (another sudo rule or a setuid helper) that adds surface
-and confines nothing. Sudo with an exact argv is the narrowest gate available;
+polkit to grant one verb on one unit to a user. A dedicated *runas* account
+cannot kickstart a system-domain job (that needs euid 0), so the sudo rule runs
+`launchctl` as root. Sudo with an exact argv is the narrowest gate available;
 root only ever runs `/bin/launchctl` with that fixed argv, and launchd then runs
 the plist's fixed `ProgramArguments` with the plist's environment, never the
 caller's. The module creates no account.
 
-The NixOS trusted-user assertion does not apply: the caller is the owner, whom
-this repo makes a Nix trusted user on darwin (`darwin/base.nix`), and the runas
-side is root running only `launchctl`. That is a residual risk, below.
+The *caller* (`user`) is whichever account the agent runs as. Normally that is
+the owner, a Nix trusted user on darwin hosts via `darwin/base.nix`: a residual
+risk, below, with the same effective gap as the NixOS owner via `@wheel`. If
+agents run under their own macOS account, set `user` to that account and keep
+it out of the trusted users (darwin keeps `trusted-users` in
+`determinateNix.customSettings`); the module does not assert this.
 
 ### Outcome record and polling
 
@@ -299,6 +302,7 @@ Each daemon writes its outcome to `/var/run/nix-config-deploy/<label>`
 
 ```text
 RUN_ID=<unique per run>
+PID=<pid of the run>
 STATE=running
 EXIT_STATUS=
 ```
@@ -308,43 +312,65 @@ A run writes `STATE=running` first, then replaces it with a final state:
 or rollback held the shared lock (exit 75): nothing was switched, retry when
 idle. It is not a final failure.
 
-1. Wait, with a timeout, until `STATE` is not `running` (no file: idle).
+A run stopped by SIGTERM, SIGINT or SIGHUP records `STATE=failed` with
+`EXIT_STATUS` 143, 130 or 129. A SIGKILLed run cannot record anything: it
+leaves `STATE=running` with a `PID` that no longer exists. Such a record is
+stale and does not block a new run.
+
+1. Wait, with a timeout, while the run is in flight: `STATE=running` and
+   `ps -p "$PID"` succeeds (`ps` works for any user). A `running` record whose
+   PID is gone is stale; do not wait for it (no file: idle).
 2. Record `RUN_ID` (empty when there is no file).
-3. `sudo -n /bin/launchctl kickstart system/<label>`. A non-zero exit means
-   sudo refused it (wrong argv, or a password prompt that `-n` turned into a
-   failure): nothing started.
+3. `sudo -n /bin/launchctl kickstart system/<label>`. A non-zero exit means no
+   run started: sudo refused it (wrong argv, or a password prompt that `-n`
+   turned into a failure), or launchctl could not start the job (for example
+   it is not loaded). Stderr says which.
 4. Poll, with the same timeout, until `RUN_ID` differs from the recorded one
-   and `STATE` is final.
-5. Only then read `STATE` and `EXIT_STATUS`.
+   and the run is no longer in flight.
+5. Only then read `STATE` and `EXIT_STATUS`, from the same copy of the record
+   that ended the poll.
 
 If no new record appears before the timeout, launchd could not exec the
-program, or the run was killed mid-way and left `running` behind. Check
-`launchctl print system/<label>` (the last exit code)
-and the log.
+program. If the record stays `running` with a dead PID, the run was SIGKILLed.
+Check `launchctl print system/<label>` (the last exit code) and the log.
 
-The example exits 3 on timeout (busy before the kickstart or still running
-after it), 4 when sudo refuses the kickstart, 75 for `busy`, 1 for `failed`,
-and 0 for `success`. There is no cancelled-job case as on NixOS. Set `label` to
+The example exits 3 on timeout (in flight before the kickstart or still running
+after it), 4 when the kickstart fails, 75 for `busy`, 1 for `failed`, and 0 for
+`success`. There is no cancelled-job case as on NixOS. Set `label` to
 `org.nix-config.deploy-rollback` for a rollback.
 
 ```sh
 label=org.nix-config.deploy
 record=/var/run/nix-config-deploy/$label
-field() { sed -n "s/^$1=//p" "$record" 2>/dev/null; }
-running() { [ "$(field STATE)" = running ]; }
 
 deadline=$(($(date +%s) + 1800))
-while running; do
-  if [ "$(date +%s)" -gt "$deadline" ]; then
-    echo "$label busy" >&2
-    exit 3
+while :; do
+  rec=$(cat "$record" 2>/dev/null)
+  pid=$(printf '%s\n' "$rec" | sed -n 's/^PID=//p')
+  state=$(printf '%s\n' "$rec" | sed -n 's/^STATE=//p')
+  if [ "$state" = running ] && [ -n "$pid" ] && ps -p "$pid" >/dev/null 2>&1; then
+    if [ "$(date +%s)" -gt "$deadline" ]; then
+      echo "$label busy" >&2
+      exit 3
+    fi
+    sleep 2
+    continue
   fi
-  sleep 2
+  break
 done
-before=$(field RUN_ID)
-sudo -n /bin/launchctl kickstart "system/$label" || { echo "kickstart of $label refused" >&2; exit 4; }
+before=$(printf '%s\n' "$rec" | sed -n 's/^RUN_ID=//p')
+sudo -n /bin/launchctl kickstart "system/$label" || { echo "kickstart of $label failed" >&2; exit 4; }
 
-until [ -n "$(field RUN_ID)" ] && [ "$(field RUN_ID)" != "$before" ] && ! running; do
+while :; do
+  rec=$(cat "$record" 2>/dev/null)
+  run_id=$(printf '%s\n' "$rec" | sed -n 's/^RUN_ID=//p')
+  pid=$(printf '%s\n' "$rec" | sed -n 's/^PID=//p')
+  state=$(printf '%s\n' "$rec" | sed -n 's/^STATE=//p')
+  if [ -n "$run_id" ] && [ "$run_id" != "$before" ]; then
+    if [ "$state" != running ] || ! ps -p "$pid" >/dev/null 2>&1; then
+      break
+    fi
+  fi
   if [ "$(date +%s)" -gt "$deadline" ]; then
     echo "timed out waiting for $label" >&2
     exit 3
@@ -352,7 +378,7 @@ until [ -n "$(field RUN_ID)" ] && [ "$(field RUN_ID)" != "$before" ] && ! runnin
   sleep 5
 done
 
-case "$(field STATE)" in
+case "$state" in
   success) exit 0 ;;
   busy) echo "$label busy: retry when idle" >&2; exit 75 ;;
   *) exit 1 ;;
@@ -395,7 +421,7 @@ GUI session.
   Before building, the deploy probes each `/Applications/Nix Apps/*.app` and
   refuses before the profile moves, logging `agent-deploy: cannot manage
   /Applications/Nix Apps from a launchd daemon (App Management); switch
-  interactively or grant App Management to /bin/bash`. Its record ends
+  interactively (see docs/agent-deploy.md, darwin prerequisites)`. Its record ends
   `STATE=failed`, with no undo recorded. Rollback runs the same probe; a
   failing probe refuses and keeps the undo record, since the gate is transient.
   Recognise a gate failure by that line, or by nix-darwin's own
@@ -403,10 +429,11 @@ GUI session.
   the log.
 - A host is deployable when it has no Nix-managed `.app` bundles in
   `/Applications/Nix Apps` and the deploy creates or deletes no users. Otherwise
-  a change needs an interactive switch, or the owner grants App Management (and
-  Full Disk Access for user changes) to `/bin/bash`. That grant covers every
-  launchd job run through `/bin/bash`, a broadening the owner must accept, and
-  that it covers the launcher's children is unverified.
+  a change needs an interactive switch, or the owner grants App Management to
+  `/bin/bash`. That grant covers every launchd job run through `/bin/bash`, a
+  broadening the owner must accept, and that it covers the launcher's children
+  is unverified. Do not grant Full Disk Access to `/bin/bash`: a deploy that
+  creates or deletes users needs an interactive switch.
 - User changes have no pre-check: `darwin-rebuild` moves the profile before
   `activate` runs its checks, so a user-permission abort leaves the profile on a
   generation that never activated, and the deploy records an undo. After such a
@@ -426,9 +453,10 @@ Accepted, and mostly owner decisions:
   the lock; do not switch by hand while a deploy or rollback runs.
 - **Plist-changing releases.** A release that changes either plist (label, log
   path, a new key), or removes the daemons by disabling the feature, makes
-  nix-darwin `launchctl unload` the running job during its own activation: a
-  half-activated system and no undo record. Apply such a release with a manual
-  switch.
+  nix-darwin `launchctl unload` the running job during its own activation: the
+  run is stopped (SIGTERM records `STATE=failed`, `EXIT_STATUS=143`; a SIGKILL
+  leaves a stale `running` record), leaving a half-activated system and no undo
+  record. Apply such a release with a manual switch.
 - **sudoers last match wins.** A host's own drop-in that sorts after
   `nix-config-agent-deploy` and grants the owner a password rule for `ALL`
   re-adds a prompt for the triggers. Keep such drop-ins sorting earlier.

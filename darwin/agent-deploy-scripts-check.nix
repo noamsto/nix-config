@@ -35,6 +35,10 @@
       mode=$(cat "$TEST_ROOT/mode")
       case "$mode" in
       noop) exit 0 ;;
+      hang)
+        sleep 2
+        exit 0
+        ;;
       fail-before) exit 1 ;;
       move | fail-after)
         n=$(ls "$profiles" | sed -n 's/^system-\([0-9]*\)-link$/\1/p' | sort -n | tail -n 1)
@@ -136,6 +140,9 @@ in
     deploy move
     outcome $d 0 success
     run_id=$(field "$TEST_ROOT/run/$d" RUN_ID)
+    case "$(field "$TEST_ROOT/run/$d" PID)" in
+    "" | *[!0-9]*) fail "PID is not numeric" ;;
+    esac
     expect "PRE" "$(field "$TEST_ROOT/state/undo" PRE)" system-2-link
     expect "POST" "$(field "$TEST_ROOT/state/undo" POST)" system-3-link
     undo
@@ -265,6 +272,21 @@ in
     chmod 0600 "$TEST_ROOT/log/$d.log"
     deploy noop
     expect "log mode" "$(stat -c %a "$TEST_ROOT/log/$d.log")" 644
+
+    scenario=11
+    reset
+    echo hang > "$TEST_ROOT/mode"
+    "$deploy_script" 2>"$errfile" &
+    pid=$!
+    for _ in $(seq 100); do
+      [ -e "$TEST_ROOT/called" ] && break
+      sleep 0.1
+    done
+    [ -e "$TEST_ROOT/called" ] || fail "deploy never reached darwin-rebuild"
+    kill -TERM "$pid"
+    rc=0
+    wait "$pid" || rc=$?
+    outcome $d 143 failed
 
     touch $out
   ''
