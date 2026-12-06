@@ -18,6 +18,7 @@ from unittest import mock
 
 import nix_cache as nc
 
+REAL_MARK = nc.mark
 UTC = datetime.UTC
 NOW = datetime.datetime(2026, 11, 9, 12, 0, tzinfo=UTC)
 GRACE = datetime.timedelta(days=3)
@@ -688,6 +689,26 @@ class ApplyGcTest(unittest.TestCase):
         relist.assert_not_called()
 
 
+class ListObjectsTest(unittest.TestCase):
+    def test_lsjson_skips_per_object_head_requests(self):
+        seen = []
+        listing = (
+            '[{"Path": "x.narinfo", "Size": 1,'
+            ' "ModTime": "2026-11-09T12:00:00.123456789Z"}]'
+        )
+
+        def run(cmd, **kwargs):
+            seen.append(cmd)
+            return proc(stdout=listing)
+
+        with mock.patch.object(nc.subprocess, "run", run):
+            objects = nc.list_objects("r2:b", "/fake/rclone", {})
+        (argv,) = seen
+        for flag in ("--no-mimetype", "--use-server-modtime", "--files-only"):
+            self.assertIn(flag, argv)
+        self.assertEqual([o.key for o in objects], ["x.narinfo"])
+
+
 class PopSecretsTest(unittest.TestCase):
     def test_variable_removed_from_environ(self):
         with mock.patch.dict(os.environ, {"NC_TEST_SECRET": "s3", "NC_KEEP": "x"}):
@@ -865,6 +886,72 @@ class LookupTest(unittest.TestCase):
     def test_nowhere_is_absent(self):
         self.assertEqual(self.kind(), "absent")
 
+    CACHES2 = nc.Caches(
+        "https://r2.example", "r2-key:PUB", ["https://up1.example", "https://up2.example"]
+    )
+
+    def lookup2(self, outcomes, local=False):
+        """outcomes: URL prefix -> narinfo text, None, or an exception to raise."""
+        fetched = []
+
+        def fetch(url):
+            fetched.append(url)
+            for prefix, outcome in outcomes.items():
+                if url.startswith(prefix):
+                    if isinstance(outcome, Exception):
+                        raise outcome
+                    return outcome
+            raise AssertionError(f"unexpected fetch {url}")
+
+        def local_fake(hash_):
+            return nc.parse_narinfo(narinfo_text("a")) if local else None
+
+        result = nc.lookup(H["a"], self.CACHES2, fetch=fetch, local=local_fake)
+        return result, fetched
+
+    def test_upstream_error_falls_through_to_next_upstream(self):
+        (kind, _), _ = self.lookup2({
+            "https://r2.example": None,
+            "https://up1.example": nc.FetchError("up1: HTTP Error 504"),
+            "https://up2.example": narinfo_text("a"),
+        })
+        self.assertEqual(kind, "upstream")
+
+    def test_upstream_error_with_no_other_source_is_unavailable(self):
+        (kind, info), _ = self.lookup2({
+            "https://r2.example": None,
+            "https://up1.example": nc.FetchError("up1: HTTP Error 504"),
+            "https://up2.example": None,
+        })
+        self.assertEqual((kind, info), ("unavailable", None))
+
+    def test_upstream_error_then_local_is_local(self):
+        (kind, _), _ = self.lookup2(
+            {
+                "https://r2.example": None,
+                "https://up1.example": nc.FetchError("up1: HTTP Error 504"),
+                "https://up2.example": None,
+            },
+            local=True,
+        )
+        self.assertEqual(kind, "local")
+
+    def test_r2_error_propagates(self):
+        with self.assertRaises(nc.FetchError):
+            self.lookup2({"https://r2.example": nc.FetchError("r2: HTTP Error 504")})
+
+    def test_r2_error_queries_no_upstream(self):
+        fetched = []
+
+        def fetch(url):
+            fetched.append(url)
+            raise nc.FetchError("r2: HTTP Error 504")
+
+        with self.assertRaises(nc.FetchError):
+            nc.lookup(H["a"], self.CACHES2, fetch=fetch, local=lambda h: None)
+        self.assertEqual(len(fetched), 1)
+        self.assertTrue(fetched[0].startswith("https://r2.example"))
+
 
 class WalkTest(unittest.TestCase):
     def test_fetch_error_propagates_instead_of_reading_absent(self):
@@ -876,7 +963,7 @@ class WalkTest(unittest.TestCase):
 
 
 class MarkTest(unittest.TestCase):
-    def run_mark(self, roots, r2, absent_refs=()):
+    def run_mark(self, roots, r2, absent_refs=(), unavailable=""):
         """roots: store paths; r2: chars present in R2, each referencing
         `absent_refs`; every other hash is absent."""
 
@@ -885,6 +972,9 @@ class MarkTest(unittest.TestCase):
                 if hash_ == H[char]:
                     text = narinfo_text(char, [base(c) for c in absent_refs])
                     return "r2", nc.parse_narinfo(text)
+            for char in unavailable:
+                if hash_ == H[char]:
+                    return "unavailable", None
             return "absent", None
 
         paths = {f"r{i}": f"/nix/store/{base(c)}" for i, c in enumerate(roots)}
@@ -896,21 +986,30 @@ class MarkTest(unittest.TestCase):
             return nc.mark(jobs, lookup_fn, phases=nc.Phases(out=lambda line: None))
 
     def test_root_in_r2_is_live(self):
-        live, _, holes, absent_roots = self.run_mark("a", "a")
+        live, _, holes, absent_roots, _ = self.run_mark("a", "a")
         self.assertEqual(live, {H["a"]})
         self.assertEqual((holes, absent_roots), (set(), set()))
 
     def test_absent_root_is_reported_and_not_live(self):
-        live, _, holes, absent_roots = self.run_mark("a", "")
+        live, _, holes, absent_roots, _ = self.run_mark("a", "")
         self.assertEqual(live, set())
         self.assertEqual(absent_roots, {base("a")})
         self.assertEqual(holes, set())
 
     def test_absent_reference_of_an_r2_root_is_a_hole(self):
-        live, _, holes, absent_roots = self.run_mark("a", "a", absent_refs="b")
+        live, _, holes, absent_roots, _ = self.run_mark("a", "a", absent_refs="b")
         self.assertEqual(live, {H["a"]})
         self.assertEqual(holes, {H["b"]})
         self.assertEqual(absent_roots, set())
+
+    def test_unavailable_reference_is_reported_not_a_hole(self):
+        live, _, holes, absent_roots, unavailable = self.run_mark(
+            "a", "a", absent_refs="b", unavailable="b"
+        )
+        self.assertEqual(live, {H["a"]})
+        self.assertEqual(holes, set())
+        self.assertEqual(absent_roots, set())
+        self.assertEqual(unavailable, {base("b")})
 
 
 class MarkEvalTest(unittest.TestCase):
@@ -955,11 +1054,13 @@ class MarkEvalTest(unittest.TestCase):
                 barrier.wait()
             return paths[selector]
 
-        (live, pins, holes, absent), out = self.run_mark(evaluate, flake="pushed")
+        (live, pins, holes, absent, unavailable), out = self.run_mark(
+            evaluate, flake="pushed"
+        )
         self.assertEqual(sorted(calls), sorted((s, "pushed") for s in paths))
         self.assertEqual(live, {H[c] for c in "abcdf"})
         self.assertEqual(pins, {H["a"], H["b"]})
-        self.assertEqual((holes, absent), (set(), set()))
+        self.assertEqual((holes, absent, unavailable), (set(), set(), set()))
         for selector in paths:
             self.assertRegex(out, rf"eval {selector}: \d+\.\ds")
 
@@ -1202,24 +1303,43 @@ class CmdPushTest(unittest.TestCase):
         self.assertIn("pin", err)
         self.assertIn("kernel", err)
 
+    def test_upstream_error_with_no_other_source_fails_the_push(self):
+        def fetch_text(url):
+            if url.startswith("https://up.example"):
+                raise nc.FetchError(f"{url}: HTTP Error 504: Gateway Time-out")
+
+        code, _, err = self.run_push(
+            self.args(no_build_pins=True),
+            load_caches=lambda root: CACHES,
+            public_key_of=lambda key: CACHES.public_key,
+            eval_pins=lambda selectors, flake=".": {"sel": f"/nix/store/{base('h')}"},
+            eval_roots=lambda selectors, flake=".": [],
+            fetch_text=fetch_text,
+            realise=self.unreachable("realise"),
+        )
+        self.assertEqual(code, 1)
+        self.assertIn(H["h"], err)
+
 
 class GcCommandTest(unittest.TestCase):
-    def args(self, delete=True, warn_over_limit=False):
-        return argparse.Namespace(
-            flake_dir=self.flake_dir,
-            secrets={"R2_ACCESS_KEY_ID": "id", "R2_SECRET_ACCESS_KEY": "secret"},
-            r2_bucket="bucket",
-            r2_endpoint="https://endpoint",
-            force=False,
-            grace_days=3,
-            budget_bytes=BIG,
-            delete=delete,
-            warn_over_limit=warn_over_limit,
-        )
+    def args(self, **over):
+        values = {
+            "flake_dir": self.flake_dir,
+            "secrets": {"R2_ACCESS_KEY_ID": "id", "R2_SECRET_ACCESS_KEY": "secret"},
+            "r2_bucket": "bucket",
+            "r2_endpoint": "https://endpoint",
+            "force": False,
+            "grace_days": 3,
+            "budget_bytes": BIG,
+            "delete": True,
+        }
+        values.update(over)
+        return argparse.Namespace(**values)
 
     def run_gc(self, listings, fetches, holes=(), live=(), state=None,
                write_error=None, read_error=None, delete=True,
-               warn_over_limit=False, absent=(), mark=None, flake_dir=None):
+               absent=(), unavailable=(), mark=None, flake_dir=None,
+               args_over=None, extra_patches=None):
         """Returns (code, stdout, deletes); `self.events` is the ordered log of
         state writes and deletes, `self.writes` the states written."""
         deletes = []
@@ -1248,7 +1368,7 @@ class GcCommandTest(unittest.TestCase):
             "load_caches": lambda root: CACHES,
             "mark": mark or (
                 lambda jobs, fn, **kwargs: (
-                    set(live), set(), set(holes), set(absent)
+                    set(live), set(), set(holes), set(absent), set(unavailable)
                 )
             ),
             "rclone_binary": lambda: "/fake/rclone",
@@ -1260,6 +1380,7 @@ class GcCommandTest(unittest.TestCase):
             "rclone_delete": delete_keys,
             "read_gc_state": read_state,
             "write_gc_state": write_state,
+            **(extra_patches or {}),
         }
         with contextlib.ExitStack() as stack:
             self.flake_dir = flake_dir or enter_fake_repo(stack)
@@ -1267,7 +1388,7 @@ class GcCommandTest(unittest.TestCase):
                 stack.enter_context(mock.patch.object(nc, name, value))
             stack.enter_context(contextlib.redirect_stdout(out))
             stack.enter_context(contextlib.redirect_stderr(err))
-            code = nc.cmd_gc(self.args(delete, warn_over_limit))
+            code = nc.cmd_gc(self.args(**{"delete": delete, **(args_over or {})}))
         return code, out.getvalue(), deletes
 
     def old_pair_listing(self):
@@ -1297,39 +1418,56 @@ class GcCommandTest(unittest.TestCase):
             **kwargs,
         )
 
-    def test_warn_over_limit_dry_run_warns_and_exits_zero(self):
-        code, out, deletes = self.run_over_limit(warn_over_limit=True, delete=False)
-        self.assertEqual(code, 0)
-        self.assertIn("::warning::gc would abort: would delete", out)
-        self.assertNotIn("::error::", out)
-        self.assertEqual(len(self.writes), 1)
-        self.assertEqual(deletes, [])
-
-    def test_warn_over_limit_never_softens_a_deleting_run(self):
-        code, out, deletes = self.run_over_limit(warn_over_limit=True, delete=True)
+    def test_over_limit_aborts_a_deleting_run(self):
+        code, out, deletes = self.run_over_limit(delete=True)
         self.assertEqual(code, 1)
         self.assertIn("::error::gc aborted: would delete", out)
         self.assertEqual(deletes, [])
 
-    def test_over_limit_dry_run_without_the_flag_fails(self):
+    def test_over_limit_dry_run_fails_and_names_the_review_step(self):
         code, out, _ = self.run_over_limit(delete=False)
         self.assertEqual(code, 1)
         self.assertIn("::error::gc aborted: would delete", out)
+        self.assertIn("dispatch Cache GC with force", out)
+        self.assertIn("delete and force", out)
 
-    def test_warn_over_limit_does_not_soften_other_aborts(self):
-        code, out, _ = self.run_gc(
-            [self.old_pair_listing()], [self.texts()], holes={H["c"]}, live={H["b"]},
-            warn_over_limit=True, delete=False,
-        )
+    def gc_workflow(self):
+        here = Path(nc.__file__).resolve().parent
+        for candidate in (
+            here / "cache-gc.yml",
+            here / "../../.github/workflows/cache-gc.yml",
+        ):
+            if candidate.exists():
+                return candidate.read_text()
+        self.fail("cache-gc.yml not found beside nix_cache.py or in .github/workflows")
+
+    def test_schedule_flags_make_an_over_limit_plan_fail(self):
+        (line,) = [
+            ln
+            for ln in self.gc_workflow().splitlines()
+            if ln.lstrip().startswith("run:") and "nix_cache.py gc" in ln
+        ]
+        flags = []
+        for body in re.findall(r"\$\{\{(.*?)\}\}", line):
+            match = re.search(r"github\.event_name == 'schedule' && '(--[a-z-]+)'", body)
+            if match:
+                flags.append(match.group(1))
+        literal = re.sub(r"\$\{\{.*?\}\}", "", line)
+        tokens = literal.split("nix_cache.py gc", 1)[1].split()
+        parsed = vars(nc.build_parser().parse_args(["gc", *tokens, *flags]))
+        for key in ("func", "flake_dir", "r2_bucket", "r2_endpoint"):
+            parsed.pop(key, None)
+        code, out, deletes = self.run_over_limit(args_over=parsed)
         self.assertEqual(code, 1)
-        self.assertIn("::error::gc aborted: reference found on no cache", out)
+        self.assertIn("::error::gc aborted: would delete", out)
+        self.assertEqual(deletes, [])
 
     def test_roots_and_flake_come_from_flake_dir(self):
         seen = {}
 
         def fake_mark(jobs, fn, **kwargs):
             seen.update(jobs=jobs, **kwargs)
-            return set(), set(), set(), set()
+            return set(), set(), set(), set(), set()
 
         with tempfile.TemporaryDirectory() as other:
             os.makedirs(os.path.join(other, "scripts/nix-cache"))
@@ -1349,8 +1487,55 @@ class GcCommandTest(unittest.TestCase):
         _, out, _ = self.run_gc(
             [self.old_pair_listing()], [self.texts()], live={H["b"]}, delete=False
         )
-        for name in ("list", "narinfo fetch", "state", "plan"):
+        for name in ("rclone", "list", "narinfo fetch", "state", "plan"):
             self.assertRegex(out, rf"phase {name}: \d+\.\ds \(")
+
+    def run_upstream_504(self, delete):
+        """Real mark, walk and lookup: root b is on R2 and references c, which
+        R2 does not have and whose only upstream answers 504."""
+        self.assertEqual(nc.glob.glob(f"{nc.STORE_DIR}/{H['c']}-*"), [])
+        r2, up = "https://r2.example", "https://up.example"
+        known = {
+            f"{r2}/{H['b']}.narinfo": narinfo_text("b", [base("c")]),
+            f"{r2}/{H['c']}.narinfo": None,
+        }
+
+        def fetch_text(url):
+            if url == f"{up}/{H['c']}.narinfo":
+                raise nc.FetchError(f"{url}: HTTP Error 504: Gateway Time-out")
+            if url not in known:
+                raise AssertionError(f"unexpected fetch {url}")
+            return known[url]
+
+        return self.run_gc(
+            [self.old_pair_listing()], [self.texts()], delete=delete,
+            mark=REAL_MARK,
+            extra_patches={
+                "eval_selector": lambda selector, flake=".": {
+                    "": f"/nix/store/{base('b')}"
+                },
+                "fetch_text": fetch_text,
+            },
+        )
+
+    def test_upstream_504_in_a_dry_run_warns_and_completes(self):
+        code, out, deletes = self.run_upstream_504(delete=False)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.writes), 1)
+        warnings = [ln for ln in out.splitlines() if ln.startswith("::warning::")]
+        self.assertTrue(
+            any(base("c") in ln and "live set" in ln for ln in warnings), warnings
+        )
+        self.assertNotIn("::error::", out)
+        self.assertEqual(deletes, [])
+
+    def test_upstream_504_aborts_a_deleting_run_after_the_state_write(self):
+        code, out, deletes = self.run_upstream_504(delete=True)
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(code, 1)
+        errors = [ln for ln in out.splitlines() if ln.startswith("::error::gc aborted:")]
+        self.assertTrue(any(base("c") in ln for ln in errors), errors)
+        self.assertEqual(deletes, [])
 
     def test_plan_counters_print_on_an_over_limit_abort(self):
         _, out, _ = self.run_over_limit(delete=False)
