@@ -34,13 +34,15 @@ writeShellApplication {
         open -a Preview "$tmp"
         # Preview has no completion signal: re-copy on every save until it
         # closes the document, so the EXIT trap never deletes an open file
-        for _ in $(seq 600); do
+        for i in $(seq 600); do
           sleep 1
           now=$(stat -c %Y "$tmp")
           if [ "$now" != "$before" ]; then
             copy
             before=$now
           fi
+          # Preview needs a few seconds to open the document
+          [ "$i" -gt 10 ] || continue
           pgrep -qx Preview || break
           docs=$(osascript -e 'tell application "Preview" to get path of every document') || break
           [[ $docs == *"$tmp"* ]] || break
