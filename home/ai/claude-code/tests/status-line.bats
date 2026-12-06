@@ -152,10 +152,10 @@ _render_json() {
 
 _ctx() {
   local pct=${1:-10}
-  jq -n --arg p "$pct" --arg d "${NO_PROJ-$PROJ}" --arg m "${MODEL_ID:-claude-opus-5}" --arg c "${CTX_SIZE:-1000000}" --argjson u "${USAGE:-null}" '
+  jq -n --arg p "$pct" --arg d "$PROJ" --arg m "${MODEL_ID:-claude-opus-5}" --arg c "${CTX_SIZE:-1000000}" --argjson u "${USAGE:-null}" '
     {model: {id: $m, display_name: "Opus"},
      context_window: {context_window_size: ($c | tonumber), used_percentage: ($p | tonumber), current_usage: $u}}
-    + (if $d == "" then {} else {workspace: {project_dir: $d}} end)' |
+    + {workspace: {project_dir: $d}}' |
     bash -euo pipefail "$SCRIPT"
 }
 
