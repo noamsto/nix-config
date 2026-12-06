@@ -24,7 +24,7 @@
     config = {
       ProgramArguments = ["${pkgs.maccy}/Applications/Maccy.app/Contents/MacOS/Maccy"];
       RunAtLoad = true;
-      KeepAlive = true;
+      KeepAlive = {SuccessfulExit = false;};
     };
   };
 

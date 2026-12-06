@@ -2,12 +2,11 @@
 {
   writeShellApplication,
   coreutils,
-  jq,
   terminal-notifier,
 }:
 writeShellApplication {
   name = "screenshot-area";
-  runtimeInputs = [coreutils jq terminal-notifier];
+  runtimeInputs = [coreutils terminal-notifier];
   text = ''
     tmp=$(mktemp --suffix .png)
     trap 'rm -f "$tmp"' EXIT
@@ -22,24 +21,30 @@ writeShellApplication {
     copy
 
     result=$(terminal-notifier -title Screenshot -message "Copied to clipboard" \
-      -actions Save,Edit -json -timeout 15 -contentImage "$tmp")
-    action=$(jq -r '.activationValue // .activationType // empty' <<<"$result")
+      -action Save,Edit -timeout 15 -contentImage "$tmp") || true
 
-    case $action in
+    case $result in
       Save)
         dir="$HOME/Pictures/Screenshots"
         mkdir -p "$dir"
         cp "$tmp" "$dir/$(date +%Y-%m-%d_%H-%M-%S).png"
         ;;
-      Edit | contentsClicked)
+      Edit | @ACTIONCLICKED)
         before=$(stat -c %Y "$tmp")
         open -a Preview "$tmp"
-        # Preview has no completion signal; wait for it to save over tmp
+        # Preview has no completion signal: re-copy on every save until it
+        # closes the document, so the EXIT trap never deletes an open file
         for _ in $(seq 600); do
           sleep 1
-          [ "$(stat -c %Y "$tmp")" != "$before" ] && break
+          now=$(stat -c %Y "$tmp")
+          if [ "$now" != "$before" ]; then
+            copy
+            before=$now
+          fi
+          pgrep -qx Preview || break
+          docs=$(osascript -e 'tell application "Preview" to get path of every document') || break
+          [[ $docs == *"$tmp"* ]] || break
         done
-        copy
         ;;
     esac
   '';
