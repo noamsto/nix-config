@@ -29,7 +29,8 @@ in
   # Accessibility permissions; it then picks up this profile. If Karabiner ever
   # fights the read-only symlink, switch this to an activation-time copy.
   # screenshot-area (Hyper+S) also needs Screen Recording permission for
-  # Karabiner-Elements (karabiner_console_user_server).
+  # Karabiner-Elements (karabiner_console_user_server), and Automation
+  # permission to control Preview (its Edit button polls Preview's documents).
   lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     home.file.".config/karabiner/karabiner.json".text = builtins.toJSON {
       global = {
