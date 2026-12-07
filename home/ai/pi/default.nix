@@ -21,7 +21,7 @@
   lspServers = import ../lsp-servers.nix {inherit pkgs;};
   localPkgs = inputs.self.packages.${pkgs.stdenv.hostPlatform.system};
 
-  # The one switch: when true, the interactive `pi` command runs Pi-Bolt.
+  # When true, the interactive `pi` command runs Pi-Bolt.
   # Set to false to restore the stock-pi wrapper exactly.
   piBoltAsPi = true;
   # Also run Pi-Bolt for dispatcher workers and their subagent children
