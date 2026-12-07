@@ -264,7 +264,7 @@ in {
       # 32-core host: 16 weight units ≈ 8 standard workers machine-wide; the
       # load-average gate (1-min load > cores) still refuses new workers.
       fleetBudget = 16;
-      engines = ["claude" "pi" "cursor"];
+      engines = ["claude" "pi" "cursor" "agy"];
       openrouter = {
         monthlyTarget = 30;
         inherit (osConfig.nix-config.ai.openrouter) keyFile;
