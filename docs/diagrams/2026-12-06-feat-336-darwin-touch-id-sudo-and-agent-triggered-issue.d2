@@ -1,0 +1,20 @@
+direction: down
+
+nixos: "NixOS hosts" {
+  direction: down
+  opt: "options.nix\nnix-config.deploy.agentTrigger"
+  mod: "nixos/services/agent-deploy.nix\nroot oneshot units + polkit rule"
+  opt -> mod: enable/flake/host/user
+}
+
+darwin: "darwin hosts" {
+  direction: down
+  base: "darwin/ modules\nno deploy trigger"
+  owner: "owner or agent" {shape: person}
+  rebuild: "sudo darwin-rebuild switch"
+  owner -> rebuild: "interactive auth\nevery time" {class: warn}
+  missing: "no passwordless,\nfixed-target switch" {class: warn}
+  base -> missing
+}
+
+nixos.opt -> darwin.missing: "options declared,\nnothing reads them" {style.stroke-dash: 3}

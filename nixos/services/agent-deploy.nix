@@ -8,35 +8,7 @@
   cfg = config.nix-config.deploy.agentTrigger;
   opt = "nix-config.deploy.agentTrigger";
   inherit (cfg) flake user;
-
-  # No query at all: `?dir=`, `?ref=`, `?rev=` or `?narHash=` would let the ref
-  # redirect what the root deploy fetches. Remote schemes only, so the build
-  # never reads a local path the triggering user could write.
-  ch = "[A-Za-z0-9._-]";
-  url = "[A-Za-z0-9._~@:+-]";
-  githubRef = "github:${ch}+/${ch}+(/${ch}+)?";
-  gitRef = "git\\+(https|ssh)://${url}+/(${url}|/)+";
-  flakeShapeOk =
-    flake
-    != null
-    && (builtins.match githubRef flake != null || builtins.match gitRef flake != null)
-    && !lib.hasInfix ".." flake;
-
-  # Credentials would land in the world-readable unit file and store. On https
-  # any userinfo can be a token (`<token>@host`); on ssh only a `:` password can.
-  gitMatch =
-    if flake == null
-    then null
-    else builtins.match "git\\+(https|ssh)://([^/]*)/.*" flake;
-  authority = lib.elemAt gitMatch 1;
-  flakeCredentialFree =
-    gitMatch
-    == null
-    || (
-      if lib.head gitMatch == "https"
-      then !lib.hasInfix "@" authority
-      else builtins.match "([A-Za-z0-9._~+-]+@)?[A-Za-z0-9._~:+-]+" authority != null
-    );
+  v = import ../../lib/agent-deploy.nix {inherit lib;};
 
   userDefined =
     user
@@ -173,15 +145,15 @@ in {
     {
       assertions = [
         {
-          assertion = !cfg.enable || flakeShapeOk;
+          assertion = !cfg.enable || v.flakeShapeOk flake;
           message = "${opt}: ${opt}.flake must be `github:<owner>/<repo>[/<ref>]`, `git+https://<host>/<path>` or `git+ssh://<host>/<path>` with no query (`?`), fragment (`#`), `..`, whitespace or shell characters; got ${builtins.toJSON flake}.";
         }
         {
-          assertion = !cfg.enable || flakeCredentialFree;
+          assertion = !cfg.enable || v.flakeCredentialFree flake;
           message = "${opt}: ${opt}.flake must not carry credentials in its authority (any `user@` on https, `user:token@` on ssh): they would be readable in the unit file and the Nix store. Give root an access token or SSH key instead.";
         }
         {
-          assertion = !cfg.enable || builtins.match "[A-Za-z0-9][A-Za-z0-9._-]*" cfg.host != null;
+          assertion = !cfg.enable || v.hostOk cfg.host;
           message = "${opt}: ${opt}.host must match `[A-Za-z0-9][A-Za-z0-9._-]*` (a plain nixosConfigurations attribute); got ${builtins.toJSON cfg.host}.";
         }
         {
