@@ -4,6 +4,7 @@
   writeText,
   pi-bolt,
   extensions,
+  named ? {},
 }: let
   settings = writeText "pi-bolt-compile-settings.json" (builtins.toJSON {inherit extensions;});
 
@@ -62,8 +63,10 @@
 
             "$TMPDIR/compiled/pi" doctor --offline >"$TMPDIR/doctor.txt"
             sed -n '/^Extensions/,/^Packages/p' "$TMPDIR/doctor.txt"
+            # A directory extension is listed by its entry file under the path, a
+            # single-file one by the path itself (followed by a colon).
             for e in ${lib.escapeShellArgs extensions}; do
-              grep -F "$e/" "$TMPDIR/doctor.txt" | grep -Eq '^[[:space:]]*compiled in[[:space:]]' \
+              grep -F -e "$e/" -e "$e:" "$TMPDIR/doctor.txt" | grep -Eq '^[[:space:]]*compiled in[[:space:]]' \
                 || { echo "extension not compiled in: $e" >&2; exit 1; }
             done
 
@@ -73,4 +76,8 @@
       })
     else pi-bolt;
 in
-  lib.extendDerivation true {compiledExtensions = extensions;} drv
+  lib.extendDerivation true {
+    compiledExtensions = extensions;
+    compiledExtensionPaths = named;
+  }
+  drv

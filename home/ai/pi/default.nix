@@ -31,19 +31,6 @@
   # The Pi-Bolt binary, defined once; `pi` (when switched on) and `pi-bolt` share it.
   piBoltBin = lib.getExe localPkgs.pi-bolt-compiled;
 
-  # aeye's pi adapter, a self-contained hookyard "build mode" package: its own
-  # bin/hookyard router and table cover session_start guidance/reset, resume
-  # backfill, post_tool capture and the /aeye command. It never touches the
-  # yard state the ../hookyard install pass writes (the manifest there has no
-  # pi handlers for aeye), so it neither double-routes nor conflicts with the
-  # guards' yard bridge. Imported from ../hookyard/aeye.nix so every consumer
-  # shares one derivation — its PostToolUse stripping touches the other
-  # adapters' hooks.json, never adapters/pi.
-  aeye = import ../hookyard/aeye.nix {
-    inherit pkgs;
-    aeye = inputs.tmux-og.inputs.aeye;
-  };
-
   # Claude Code gets these skills from the context-efficient-tools plugin,
   # which pi can't see.
   #
@@ -101,30 +88,28 @@
   '';
 
   # Dispatcher workers resolve bare `pi` to this same wrapper (Pi-Bolt too when
-  # piBoltForWorkers is on, stock pi otherwise); these load only in
-  # interactive sessions.
-  # pi-lens, pi-vim, pi-web-access and rpiv-todo: defined in packages/default.nix
-  # and compiled into Pi-Bolt there; everything below loads from its files.
-  baseExtensions =
-    localPkgs.pi-bolt-compiled.compiledExtensions
-    ++ [
-      # Capture + D2 renders into the carousel. Its scripts resolve aeye,
-      # tmux-claude-images and resvg from PATH (lazytmux's carouselDiagramTools)
-      # and jq from the system profile. A worker writing the manifest would land
-      # its images in the outer session's carousel (noamsto/aeye#235), so it
-      # belongs here rather than loading unconditionally.
-      "${aeye.tree}/adapters/pi"
-      # Delegation to child pi processes with their own context windows. Workers
-      # are excluded deliberately: WORKER_PROTOCOL tells a pi worker it has no
-      # native subagent mechanism, and dispatcher owns that claim.
-      "${subagentDir}/index.ts"
-    ];
-  # Reports run state to houston over its local socket, in order. Interactive
-  # sessions only, like the rest of this list: workers keep the hook path.
-  extensions =
-    baseExtensions
-    ++ lib.optional osConfig.agentDashboard.enable "${inputs.houston}/contrib/pi-mod/houston.ts";
+  # piBoltForWorkers is on, stock pi otherwise). Every path below comes from
+  # packages/default.nix (piBoltExtensions) and is compiled into Pi-Bolt there;
+  # Pi-Bolt interprets any `-e` path that was not compiled in.
+  compiled = localPkgs.pi-bolt-compiled.compiledExtensionPaths;
+
+  # Interactive sessions only. aeye captures and renders D2 into the carousel;
+  # its scripts resolve aeye, tmux-claude-images and resvg from PATH (lazytmux's
+  # carouselDiagramTools) and jq from the system profile. subagent delegates to
+  # child pi processes with their own context windows. houston reports run
+  # state over its local socket, in order.
+  extensions = with compiled;
+    [pi-lens pi-vim pi-web-access rpiv-todo aeye subagent]
+    ++ lib.optional osConfig.agentDashboard.enable houston;
   personalExtensions = lib.concatMapStringsSep " " (e: "-e ${e}") extensions;
+
+  # Dispatcher workers: a curated subset. aeye is safe here since aeye#235 (a
+  # nested agent wiping the outer carousel, fixed 2026-09-09); a worker's tmux
+  # pane has its own manifest key. Left out on purpose: pi-vim (keybindings),
+  # this config's subagent copy (the dispatcher passes its own pinned copy and
+  # WORKER_PROTOCOL owns that claim), houston (workers report through crew
+  # hooks), and --lens-guard (bug #181 latches and blocks every commit).
+  workerExtensions = lib.concatMapStringsSep " " (e: "-e ${e}") (with compiled; [rpiv-todo pi-lens pi-web-access aeye]);
 
   # pi rewrites ~/.pi/agent/settings.json itself, so nix can't own it. The
   # read-only layer rides on the CLI resource flags instead.
@@ -167,14 +152,15 @@
             exec -a ${name} ${bin} "$@"
             ;;
         esac
-        personal=()
+        export PI_LENS_CONFIG_PATH=${piLensConfig}
+        export PI_LENS_DISABLE_LSP_INSTALL=1
+        export PI_LENS_DISABLE_TOOL_INSTALL=1
         if [ -z "''${CREW_WORKER_ID:-}" ]; then
-          export PI_LENS_CONFIG_PATH=${piLensConfig}
-          export PI_LENS_DISABLE_LSP_INSTALL=1
-          export PI_LENS_DISABLE_TOOL_INSTALL=1
-          personal=(${personalExtensions} --lens-guard --skill ${aeye.tree}/adapters/pi/skills --prompt-template ${subagentDir}/prompts)${lib.optionalString (config.programs.dispatcher.agentBrowser.package != null) ''
+          personal=(${personalExtensions} --lens-guard --skill ${compiled.aeye}/skills --prompt-template ${subagentDir}/prompts)${lib.optionalString (config.programs.dispatcher.agentBrowser.package != null) ''
 
           personal+=(--skill ${config.home.sessionVariables.DISPATCHER_SKILLS_DIR}/agent-browser)''}
+        else
+          personal=(${workerExtensions} --skill ${compiled.aeye}/skills)
         fi
         # "$@" is always last, so the caller's args are exactly the last $PI_USER_ARGC argv entries — lets tmux-og's resume stamp (noamsto/tmux-og#666) replay only those.
         export PI_USER_ARGC=$#${lib.optionalString (boltBin != null) ''
