@@ -24,7 +24,8 @@ in {
       enable = true;
       config = {
         # The bind settings are CLI overrides, not defaults, so a later
-        # `lemonade config set host=...` cannot expose the unauthenticated API.
+        # `lemonade config set host=...` cannot expose the unauthenticated API
+        # past a restart.
         ProgramArguments = ["${pkgs.lemonade-macos}/bin/lemond" "--host" "localhost" "--port" "13305" "--no-broadcast"];
         EnvironmentVariables.LEMONADE_DEFAULTS_PATH = "${defaults}";
         RunAtLoad = true;
