@@ -1,7 +1,7 @@
 {lib}: let
   # Generated from pi-bolt-compiled 1.4.0 (embedded Pi 1.7.0, the interactive
-  # and, with piBoltForWorkers on, the worker consumer) via: PI_OFFLINE=1 pi --list-models  (providers openrouter,
-  # anthropic; context >= 1M; families deepseek/kimi/qwen/glm + anthropic
+  # and, with piBoltForWorkers on, the worker consumer)
+  # via: PI_OFFLINE=1 pi --list-models  (providers openrouter, anthropic; context >= 1M; families deepseek/kimi/qwen/glm + anthropic
   # opus/sonnet). With piBoltForWorkers off, stock pi 1.8.0 workers do not
   # support thresholdPercent and read a different settings dir; re-check this
   # table on a pi-bolt bump.
