@@ -141,7 +141,7 @@ Verify with the **narrowest** attr that answers the question. A whole-system bui
 
 ### Fast eval with `iets`
 
-`iets eval` and `iets build` are a faster evaluator (about 2-4x on this repo, identical drvPaths) for the eval-only rows above. Nix stays the source of truth: confirm the final result with `nix`. `iets` needs a local, locked flake; `github:…#attr` roots are not supported, so run it from this checkout (or the private flake with `--override-input`).
+`iets eval` is a faster drop-in for the `nix eval` rows above (about 2-4x on this repo, identical drvPaths). `iets build` can take the `nix build` rows, but confirm its result with `nix`. Nix stays the source of truth. `iets` needs a local, locked flake and rejects both `github:…#attr` roots and `--override-input`, so run it from this checkout only. Private-flake checks against this checkout stay on `nix`.
 
 Before committing: `git add <files>`, run the narrowest check, then build the real host from the private flake as the final gate.
 
