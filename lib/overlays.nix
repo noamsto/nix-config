@@ -54,6 +54,11 @@ inputs: [
       else final.callPackage ../packages/ytm-rs-macos.nix {};
   })
 
+  # AMD's Lemonade server for macOS (the nixpkgs `lemonade` is another program).
+  (final: _: {
+    lemonade-macos = final.callPackage ../packages/lemonade-macos.nix {};
+  })
+
   (final: _prev: {
     inherit (inputs.llm-agents.packages.${final.stdenv.hostPlatform.system}) antigravity-cli claude-code cursor-agent pi;
   })

@@ -1,0 +1,10 @@
+direction: down
+pkg: "Lemonade .pkg installer (by hand, June)" {
+  d: "root LaunchDaemon: lemond"
+  t: "tray LaunchAgent"
+}
+stale: "CLI 10.7.0 / app 1.0.0, never updated" {style.stroke: red}
+flake: "nix-config flake: home/darwin/default.nix"
+gap: "no Lemonade package or launchd agent" {style.stroke: red}
+pkg -> stale
+flake -> gap

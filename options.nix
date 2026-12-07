@@ -181,6 +181,17 @@
           default = false;
           description = "Whether this host runs the local model server: pi defaults to it, and the remote client CLI for it is not installed.";
         };
+        lemonade.enable = lib.mkOption {
+          type = lib.types.bool;
+          default = false;
+          description = ''
+            Darwin only: run the Lemonade local-LLM server (`lemond`) as a user
+            launchd agent on localhost:13305, with idle models evicted after
+            their idle timeout. Installs the `lemonade` CLI too. It only runs
+            the server: pi defaulting to it and the remote client CLI being
+            dropped stay on `localServer.enable`.
+          '';
+        };
         dispatcher.localModels = lib.mkOption {
           type = lib.types.attrs;
           default = {};
