@@ -187,7 +187,9 @@
           description = ''
             Darwin only: run the Lemonade local-LLM server (`lemond`) as a user
             launchd agent on localhost:13305, with idle models evicted after
-            their idle timeout. Installs the `lemonade` CLI too.
+            their idle timeout. Installs the `lemonade` CLI too. It only runs
+            the server: pi defaulting to it and the remote client CLI being
+            dropped stay on `localServer.enable`.
           '';
         };
         dispatcher.localModels = lib.mkOption {

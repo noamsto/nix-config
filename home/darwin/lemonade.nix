@@ -1,39 +1,38 @@
 {
+  config,
   lib,
   osConfig,
   pkgs,
   ...
 }: let
   cfg = osConfig.nix-config.ai.lemonade;
-  dataDir = "Library/Application Support/lemonade";
+  log = "${config.home.homeDirectory}/Library/Logs/lemond.log";
 
-  # Merged over lemond's built-in defaults (LEMONADE_DEFAULTS_PATH), so the
-  # config stays a read-only store file. auto_evict turns on the time-based
-  # eviction engine: a model idle past evict_idle_timeout (300s) is unloaded.
+  # Merged under the user's config.json by LEMONADE_DEFAULTS_PATH, so the file
+  # stays read-only. auto_evict turns on the time-based eviction engine: a
+  # model idle past evict_idle_timeout (300s) is unloaded. The log is launchd's
+  # file, which never rotates, hence the quiet level.
   defaults = pkgs.writeText "lemonade-defaults.json" (builtins.toJSON {
-    host = "localhost";
-    port = 13305;
     auto_evict = true;
-    broadcast = false;
+    log_level = "warning";
   });
 in {
   config = lib.mkIf (pkgs.stdenv.hostPlatform.isDarwin && cfg.enable) {
     home.packages = [pkgs.lemonade-macos];
 
-    # launchd does not create WorkingDirectory.
-    home.file."${dataDir}/.keep".text = "";
-
     launchd.agents.lemond = {
       enable = true;
       config = {
-        ProgramArguments = ["${pkgs.lemonade-macos}/bin/lemond" "./" "--port" "13305"];
-        WorkingDirectory = "/Users/${osConfig.username}/${dataDir}";
+        # The bind settings are CLI overrides, not defaults, so a later
+        # `lemonade config set host=...` cannot expose the unauthenticated API.
+        ProgramArguments = ["${pkgs.lemonade-macos}/bin/lemond" "--host" "localhost" "--port" "13305" "--no-broadcast"];
         EnvironmentVariables.LEMONADE_DEFAULTS_PATH = "${defaults}";
         RunAtLoad = true;
         KeepAlive = {SuccessfulExit = false;};
-        ProcessType = "Background";
-        StandardOutPath = "/Users/${osConfig.username}/Library/Logs/lemond.log";
-        StandardErrorPath = "/Users/${osConfig.username}/Library/Logs/lemond.log";
+        # Background would throttle the inference the user is waiting on.
+        ProcessType = "Interactive";
+        StandardOutPath = log;
+        StandardErrorPath = log;
       };
     };
   };
