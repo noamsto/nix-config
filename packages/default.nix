@@ -34,6 +34,7 @@
         };
       }
       // lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+        lemonade-macos = pkgs.callPackage ./lemonade-macos.nix {};
         ytm-rs-macos = pkgs.callPackage ./ytm-rs-macos.nix {};
       }
       // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {

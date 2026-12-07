@@ -10,6 +10,7 @@
     ./nh.nix
     ./nix-access-tokens.nix
     ./theme
+    ./lemonade.nix
     ./xcodebuildmcp.nix
   ];
 
