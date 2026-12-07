@@ -1,0 +1,11 @@
+direction: down
+rel: "lemonade-embeddable-<v>-macos-arm64.tar.gz (pinned URL+hash)"
+pkg: "packages/lemonade-macos.nix (new)\nlibexec + makeWrapper bin/lemond, bin/lemonade" {style.stroke: green}
+ov: "lib/overlays.nix: pkgs.lemonade-macos (new)"
+opt: "options.nix: nix-config.ai.lemonade.enable (default false)"
+hm: "home/darwin/lemonade.nix (new)" {
+  a: "launchd.agents.lemond (user agent)\n--host localhost --port 13305"
+  d: "LEMONADE_DEFAULTS_PATH: auto_evict idle unload"
+}
+rel -> pkg -> ov -> hm
+opt -> hm
