@@ -21,9 +21,13 @@
   lspServers = import ../lsp-servers.nix {inherit pkgs;};
   localPkgs = inputs.self.packages.${pkgs.stdenv.hostPlatform.system};
 
-  # The one switch: when true, the interactive `pi` command runs Pi-Bolt.
+  # When true, the interactive `pi` command runs Pi-Bolt.
   # Set to false to restore the stock-pi wrapper exactly.
   piBoltAsPi = true;
+  # Also run Pi-Bolt for dispatcher workers and their subagent children
+  # (CREW_WORKER_ID set). Only takes effect with piBoltAsPi. Set to false to
+  # send workers back to stock pi.
+  piBoltForWorkers = true;
   # The Pi-Bolt binary, defined once; `pi` (when switched on) and `pi-bolt` share it.
   piBoltBin = lib.getExe localPkgs.pi-bolt-compiled;
 
@@ -96,8 +100,8 @@
     done
   '';
 
-  # Dispatcher workers resolve bare `pi` to this same wrapper (stock pi even
-  # when piBoltAsPi is on, since CREW_WORKER_ID is set); these load only in
+  # Dispatcher workers resolve bare `pi` to this same wrapper (Pi-Bolt too when
+  # piBoltForWorkers is on, stock pi otherwise); these load only in
   # interactive sessions.
   # pi-lens, pi-vim, pi-web-access and rpiv-todo: defined in packages/default.nix
   # and compiled into Pi-Bolt there; everything below loads from its files.
@@ -135,14 +139,16 @@
   #
   # mkPiWrapper wraps either build: pi (pkgs.pi) or the ahead-of-time compiled
   # pi-bolt, which reads the same ~/.pi/agent config. With boltBin set, the
-  # non-subcommand launch runs boltBin when CREW_WORKER_ID is empty (interactive)
-  # and bin otherwise (workers); with boltBin null the script is unchanged.
+  # non-subcommand launch runs boltBin always when boltForWorkers is set, else
+  # only when CREW_WORKER_ID is empty (interactive) and bin for workers; with
+  # boltBin null the script is unchanged.
   # PI_BOLT_ARGV0 makes the pi-bolt shim keep argv[0] as `pi`, so tmux-og's
   # pane_current_command match (pi) still recognises the process.
   mkPiWrapper = {
     name,
     bin,
     boltBin ? null,
+    boltForWorkers ? false,
     extraSubcommands ? "",
   }:
     pkgs.writeTextFile {
@@ -173,11 +179,18 @@
         # "$@" is always last, so the caller's args are exactly the last $PI_USER_ARGC argv entries — lets tmux-og's resume stamp (noamsto/tmux-og#666) replay only those.
         export PI_USER_ARGC=$#${lib.optionalString (boltBin != null) ''
 
-          bin=${bin}
-          if [ -z "''${CREW_WORKER_ID:-}" ]; then
-            bin=${boltBin}
-            export PI_BOLT_ARGV0=${name}
-          fi''}
+          ${
+            if boltForWorkers
+            then ''
+              bin=${boltBin}
+              export PI_BOLT_ARGV0=${name}''
+            else ''
+              bin=${bin}
+              if [ -z "''${CREW_WORKER_ID:-}" ]; then
+                bin=${boltBin}
+                export PI_BOLT_ARGV0=${name}
+              fi''
+          }''}
         exec -a ${name} ${
           if boltBin == null
           then bin
@@ -198,6 +211,7 @@
       if piBoltAsPi
       then piBoltBin
       else null;
+    boltForWorkers = piBoltForWorkers;
   };
 
   # Always available by name, whatever piBoltAsPi says.
