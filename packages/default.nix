@@ -38,6 +38,8 @@
       # Compiled in whether or not a host enables agentDashboard.
       houston = "${inputs.houston}/contrib/pi-mod/houston.ts";
       dispatcher-subagent = "${dispatcherPi}/extensions/subagent/index.ts";
+      # Passed with it on the dispatcher orchestrator's own pi launch.
+      dispatcher-crew-lane = "${dispatcherPi}/extensions/crew-lane/index.ts";
     };
     voxtype-gemini = pkgs.callPackage ./voxtype-gemini {inherit silero-vad;};
   in {
