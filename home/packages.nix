@@ -210,6 +210,9 @@ in {
 
       zr
 
+      # fast Nix evaluator; separate `iets` command, Nix stays the source of truth
+      inputs.iets.packages.${pkgs.stdenv.hostPlatform.system}.default
+
       # Better system monitoring
       btop
 

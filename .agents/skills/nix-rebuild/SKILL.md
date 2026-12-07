@@ -139,6 +139,10 @@ Verify with the **narrowest** attr that answers the question. A whole-system bui
 
 `.#nixosConfigurations.example.pkgs` is the host's own package set, with every overlay applied, so a package built there is exactly the one a switch will use. For a check that depends on a real host's settings, use the same attr paths from the private flake with `--override-input nix-config git+file:$PWD`.
 
+### Fast eval with `iets`
+
+`iets eval` and `iets build` are a faster evaluator (about 2-4x on this repo, identical drvPaths) for the eval-only rows above. Nix stays the source of truth: confirm the final result with `nix`. `iets` needs a local, locked flake; `github:…#attr` roots are not supported, so run it from this checkout (or the private flake with `--override-input`).
+
 Before committing: `git add <files>`, run the narrowest check, then build the real host from the private flake as the final gate.
 
 ## Common mistakes
