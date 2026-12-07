@@ -198,6 +198,10 @@
       url = "github:numtide/llm-agents.nix";
     };
 
+    # Deliberately no `inputs.nixpkgs.follows`: its packages are prebuilt on
+    # cache.numtide.com, and following our nixpkgs would force local Rust builds.
+    iets.url = "github:numtide/iets";
+
     mcp-servers-nix = {
       url = "github:natsukium/mcp-servers-nix";
       inputs.nixpkgs.follows = "nixpkgs";
