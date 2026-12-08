@@ -266,7 +266,6 @@ in {
       fleetBudget = 16;
       engines = ["claude" "pi" "cursor" "agy"];
       openrouter = {
-        monthlyTarget = 30;
         inherit (osConfig.nix-config.ai.openrouter) keyFile;
       };
       anthropic = lib.mkIf (osConfig.nix-config.ai.anthropic.adminKeyFile != null) {
