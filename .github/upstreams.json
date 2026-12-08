@@ -1,3 +1,4 @@
 {
-  "noamsto/tmux-og": "tmux-og"
+  "noamsto/tmux-og": "tmux-og",
+  "noamsto/dispatcher": "dispatcher"
 }
