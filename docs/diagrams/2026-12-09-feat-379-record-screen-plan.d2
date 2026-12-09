@@ -1,0 +1,14 @@
+direction: down
+kar: home/darwin/karabiner.nix {
+  r: "Hyper+Shift+R (changed)" {style.stroke: green}
+  g: "Hyper+Shift+G (changed)" {style.stroke: green}
+}
+rs: "home/darwin/record-screen.nix (new)\nrecord-screen mp4|gif" {style.stroke: green}
+sc: "/usr/sbin/screencapture -v -i → .mov"
+ff: "ffmpeg → ~/Pictures/Records/*.mp4|gif"
+st: "same chord again: SIGINT stops screencapture"
+kar.r -> rs
+kar.g -> rs
+rs -> sc
+sc -> ff
+rs -> st
