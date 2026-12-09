@@ -100,9 +100,9 @@ writeShellApplication {
     # Like the Linux version: put the file on the clipboard
     osascript -e 'on run argv' \
       -e 'set the clipboard to (POSIX file (item 1 of argv))' \
-      -e 'end run' "$dest" || true
+      -e 'end run' "$dest" && copied=" and copied" || copied=""
     terminal-notifier -title "Recording Complete" -group record-screen \
-      -message "''${type^^} saved ($(du -h "$dest" | cut -f1)) and copied: $(basename "$dest")" \
+      -message "''${type^^} saved ($(du -h "$dest" | cut -f1))$copied: $(basename "$dest")" \
       -open "file://$out_dir"
   '';
 }
