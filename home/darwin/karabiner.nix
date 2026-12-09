@@ -11,6 +11,7 @@
     y = "open ${pkgs.ytm-rs}/Applications/ytm-rs.app";
   };
   screenshotArea = pkgs.callPackage ./screenshot-area.nix {};
+  recordScreen = pkgs.callPackage ./record-screen.nix {};
 in
   # Karabiner-Elements (installed as a brew cask in the host module) provides the
   # one thing nix-darwin's keyboard remap can't: tap-vs-hold on Caps Lock.
@@ -31,6 +32,8 @@ in
   # screenshot-area (Hyper+S) also needs Screen Recording permission for
   # Karabiner-Elements (karabiner_console_user_server), and Automation
   # permission to control Preview (its Edit button polls Preview's documents).
+  # record-screen (Hyper+Shift+R mp4, Hyper+Shift+G gif) runs screencapture -v
+  # under Karabiner too, so the same Screen Recording grant covers it.
   lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     home.file.".config/karabiner/karabiner.json".text = builtins.toJSON {
       global = {
@@ -126,6 +129,24 @@ in
                   ];
                 }
               ];
+            }
+            {
+              # Screen recording, mirroring Hyprland's record-screen binds; the
+              # same chord again stops the recording.
+              description = "Hyper + Shift + R / G → record screen as MP4 / GIF";
+              manipulators =
+                lib.mapAttrsToList (key: type: {
+                  type = "basic";
+                  from = {
+                    key_code = key;
+                    modifiers.mandatory = ["left_command" "left_option" "left_shift"];
+                  };
+                  to = [{shell_command = "${recordScreen}/bin/record-screen ${type}";}];
+                })
+                {
+                  r = "mp4";
+                  g = "gif";
+                };
             }
             {
               # Maccy's default popup hotkey is ⌘⇧C; remapping avoids a defaults write.

@@ -1,0 +1,100 @@
+# Plain callPackage-able package, not a module; karabiner.nix calls it.
+{
+  writeShellApplication,
+  coreutils,
+  ffmpeg-headless,
+  terminal-notifier,
+}:
+writeShellApplication {
+  name = "record-screen";
+  runtimeInputs = [coreutils ffmpeg-headless terminal-notifier];
+  text = ''
+    # Usage: record-screen [mp4|gif]. A second call of the same type stops
+    # the recording that the first call started and is still waiting on.
+    type=''${1:-mp4}
+    case $type in
+      mp4) keys="Hyper+Shift+R" ;;
+      gif) keys="Hyper+Shift+G" ;;
+      *)
+        echo "Usage: record-screen [mp4|gif]" >&2
+        exit 1
+        ;;
+    esac
+
+    state="''${TMPDIR:-/tmp}/record-screen"
+    mkdir -p "$state"
+
+    if [ -s "$state/pid" ] && kill -0 "$(cat "$state/pid")" 2>/dev/null; then
+      if [ "$(cat "$state/type")" = "$type" ]; then
+        kill -INT "$(cat "$state/pid")"
+      else
+        terminal-notifier -title "Recording" -group record-screen \
+          -message "A $(cat "$state/type" | tr '[:lower:]' '[:upper:]') recording is active"
+      fi
+      exit 0
+    fi
+
+    out_dir="$HOME/Pictures/Records"
+    mkdir -p "$out_dir"
+    work=$(mktemp -d)
+    # Held-open FIFO as stdin: screencapture -v stops on EOF/any key from stdin
+    mkfifo "$work/stdin"
+    exec 3<>"$work/stdin"
+    trap 'rm -rf "$work" "$state/pid" "$state/type"' EXIT
+    mov="$work/rec.mov"
+
+    # Job control keeps the background job from ignoring SIGINT, which is
+    # how screencapture is told to finalize the file
+    set -m
+    /usr/sbin/screencapture -v -i -x "$mov" <&3 &
+    pid=$!
+    echo "$type" >"$state/type"
+    echo "$pid" >"$state/pid"
+
+    terminal-notifier -title "Recording ''${type^^}" -group record-screen \
+      -message "Press $keys to stop"
+    wait "$pid" || true
+    rm -f "$state/pid" "$state/type"
+
+    # Esc during area selection leaves no file
+    if [ ! -s "$mov" ]; then
+      terminal-notifier -remove record-screen >/dev/null
+      exit 0
+    fi
+
+    terminal-notifier -title "Recording stopped" -group record-screen \
+      -message "Processing ''${type^^}..."
+
+    stamp=$(date +%Y-%m-%d--%H-%M-%S)
+    dest="$out_dir/record-$stamp.$type"
+    if [ "$type" = gif ]; then
+      ok=false
+      if ffmpeg -loglevel error -i "$mov" -vf "fps=24,palettegen" -y "$work/palette.png" &&
+        ffmpeg -loglevel error -i "$mov" -i "$work/palette.png" \
+          -filter_complex "fps=24[x];[x][1:v]paletteuse" -y "$dest"; then
+        ok=true
+      fi
+    else
+      ok=false
+      if ffmpeg -loglevel error -i "$mov" -c:v libx264 -crf 18 \
+        -pix_fmt yuv420p -movflags +faststart -an -y "$dest"; then
+        ok=true
+      fi
+    fi
+
+    if [ "$ok" = false ]; then
+      rm -f "$dest"
+      terminal-notifier -title "Recording Error" -group record-screen \
+        -message "Failed to convert $type"
+      exit 1
+    fi
+
+    # Like the Linux version: put the file on the clipboard
+    osascript -e 'on run argv' \
+      -e 'set the clipboard to (POSIX file (item 1 of argv))' \
+      -e 'end run' "$dest"
+    terminal-notifier -title "Recording Complete" -group record-screen \
+      -message "''${type^^} saved ($(du -h "$dest" | cut -f1)) and copied: $(basename "$dest")" \
+      -open "file://$out_dir"
+  '';
+}
