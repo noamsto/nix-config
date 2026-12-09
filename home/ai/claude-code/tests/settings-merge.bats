@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Regression suite for settings-merge.sh: deep-merges the nix overlay with the
-# caller's --settings layers, concatenating hooks, permission rules and
-# auto-mode rule lists, and
+# caller's --settings layers, concatenating hooks and permission rules and
+# appending only new auto-mode rule entries, and
 # rejects layers that would remove overlay hooks or rules. Run directly:
 #   bats home/ai/claude-code/tests/settings-merge.bats
 # or: nix build .#checks.x86_64-linux.deslop-guard
@@ -10,6 +10,7 @@ bats_require_minimum_version 1.5.0
 
 setup() {
   MERGE=${MERGE:-$BATS_TEST_DIRNAME/../settings-merge.sh}
+  SETTINGS=${SETTINGS:-$BATS_TEST_DIRNAME/../settings.json}
   export HOME="$BATS_TEST_TMPDIR/home"
   export TMPDIR="$BATS_TEST_TMPDIR/tmp"
   export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"
@@ -74,6 +75,28 @@ assert_fail() {
   [ "$status" -eq 0 ]
   jq -e '.autoMode.allow == ["$defaults", "overlay rule", "caller rule"]
     and .autoMode.environment == ["caller env"]' "$output"
+}
+
+@test "autoMode lists drop layer entries the overlay already has" {
+  merge '{"autoMode":{"allow":["$defaults","overlay rule","caller rule"]}}'
+  [ "$status" -eq 0 ]
+  jq -e '.autoMode.allow == ["$defaults", "overlay rule", "caller rule"]' "$output"
+}
+
+# At runtime settings.json is user scope and Claude Code itself merges it with
+# the --settings overlay; this case covers only a caller passing it as a layer.
+@test "a caller layer like settings.json keeps a single \$defaults over a host overlay" {
+  printf '%s' '{"autoMode":{"allow":["$defaults","host rule"]}}' >"$BATS_TEST_TMPDIR/host.json"
+  run --separate-stderr bash "$MERGE" "$BATS_TEST_TMPDIR/host.json" "$SETTINGS"
+  [ "$status" -eq 0 ]
+  jq -e --slurpfile s "$SETTINGS" '
+    ($s[0].autoMode.allow - ["$defaults"]) as $rules
+    | (.autoMode.allow | map(select(. == "$defaults")) | length) == 1
+    and .autoMode.allow[0] == "$defaults"
+    and .autoMode.allow[1] == "host rule"
+    and (. as $r | $rules | all(. as $x | $r.autoMode.allow | index($x) != null))
+    and (.autoMode.allow | length) == 2 + ($s[0].autoMode.allow | length) - 1
+    and .autoMode.environment == $s[0].autoMode.environment' "$output"
 }
 
 @test "layers apply in order: a later scalar wins" {

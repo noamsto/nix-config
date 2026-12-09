@@ -10,7 +10,7 @@ pkgs.runCommand "deslop-guard-check" {
 } ''
   export HOME=$TMPDIR
   GUARD=${./deslop-guard.sh} bats --tap ${./tests/deslop-guard.bats}
-  MERGE=${./settings-merge.sh} bats --tap ${./tests/settings-merge.bats}
+  SETTINGS=${./settings.json} MERGE=${./settings-merge.sh} bats --tap ${./tests/settings-merge.bats}
   ARGS_LIB=${./wrapper-args.sh} bats --tap ${./tests/wrapper-args.bats}
   SCRIPT=${./status-line.sh} bats --tap ${./tests/status-line.bats}
   touch $out
