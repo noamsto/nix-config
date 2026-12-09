@@ -24,12 +24,16 @@ writeShellApplication {
     state="''${TMPDIR:-/tmp}/record-screen"
     mkdir -p "$state"
 
-    if [ -s "$state/pid" ] && kill -0 "$(cat "$state/pid")" 2>/dev/null; then
-      if [ "$(cat "$state/type")" = "$type" ]; then
+    # The comm check keeps a stale pid file (SIGKILL, reboot) from signalling
+    # an unrelated process that reused the pid
+    if [ -s "$state/pid" ] && [ -s "$state/type" ] &&
+      [[ $(ps -p "$(cat "$state/pid")" -o comm= 2>/dev/null) == *screencapture ]]; then
+      active=$(cat "$state/type")
+      if [ "$active" = "$type" ]; then
         kill -INT "$(cat "$state/pid")"
       else
         terminal-notifier -title "Recording" -group record-screen \
-          -message "A $(cat "$state/type" | tr '[:lower:]' '[:upper:]') recording is active"
+          -message "A ''${active^^} recording is active"
       fi
       exit 0
     fi
@@ -40,7 +44,7 @@ writeShellApplication {
     # Held-open FIFO as stdin: screencapture -v stops on EOF/any key from stdin
     mkfifo "$work/stdin"
     exec 3<>"$work/stdin"
-    trap 'rm -rf "$work" "$state/pid" "$state/type"' EXIT
+    trap 'rm -rf "$work"' EXIT
     mov="$work/rec.mov"
 
     # Job control keeps the background job from ignoring SIGINT, which is
@@ -67,32 +71,36 @@ writeShellApplication {
 
     stamp=$(date +%Y-%m-%d--%H-%M-%S)
     dest="$out_dir/record-$stamp.$type"
+    # libx264 yuv420p rejects odd dimensions, which an area selection can give
+    even="scale=trunc(iw/2)*2:trunc(ih/2)*2"
     if [ "$type" = gif ]; then
       ok=false
-      if ffmpeg -loglevel error -i "$mov" -vf "fps=24,palettegen" -y "$work/palette.png" &&
+      if ffmpeg -loglevel error -i "$mov" -vf "$even,fps=24,palettegen" -y "$work/palette.png" &&
         ffmpeg -loglevel error -i "$mov" -i "$work/palette.png" \
-          -filter_complex "fps=24[x];[x][1:v]paletteuse" -y "$dest"; then
+          -filter_complex "[0:v]$even,fps=24[x];[x][1:v]paletteuse" -y "$dest"; then
         ok=true
       fi
     else
       ok=false
       if ffmpeg -loglevel error -i "$mov" -c:v libx264 -crf 18 \
-        -pix_fmt yuv420p -movflags +faststart -an -y "$dest"; then
+        -vf "$even" -pix_fmt yuv420p -movflags +faststart -an -y "$dest"; then
         ok=true
       fi
     fi
 
     if [ "$ok" = false ]; then
       rm -f "$dest"
+      # keep the raw footage; the EXIT trap removes the work dir
+      mv "$mov" "$out_dir/record-$stamp.mov"
       terminal-notifier -title "Recording Error" -group record-screen \
-        -message "Failed to convert $type"
+        -message "Conversion failed; raw recording kept as record-$stamp.mov"
       exit 1
     fi
 
     # Like the Linux version: put the file on the clipboard
     osascript -e 'on run argv' \
       -e 'set the clipboard to (POSIX file (item 1 of argv))' \
-      -e 'end run' "$dest"
+      -e 'end run' "$dest" || true
     terminal-notifier -title "Recording Complete" -group record-screen \
       -message "''${type^^} saved ($(du -h "$dest" | cut -f1)) and copied: $(basename "$dest")" \
       -open "file://$out_dir"
