@@ -22,6 +22,7 @@
     ./scripts/sesh-launcher.nix
     ./scripts/theme-toggle.nix
     ./scripts/recording-post-processor.nix
+    ./scripts/record-screen.nix
     (applyKeyed ./scripts/accessibility-tools.nix)
     ./scripts/system-awake.nix
     ./scripts/system-awake-thermal-guard.nix

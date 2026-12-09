@@ -199,6 +199,10 @@ in {
     hl.bind("Print", hl.dsp.exec_cmd("screenshot-area"))
     hl.bind("ALT + SHIFT + S", hl.dsp.exec_cmd("screenshot-menu"))
 
+    -- === SCREEN RECORDING (press again to stop) ===
+    hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd("record-screen mp4"))
+    hl.bind(mainMod .. " + SHIFT + G", hl.dsp.exec_cmd("record-screen gif"))
+
     -- === ACCESSIBILITY ===
     hl.bind(mainMod .. " + SHIFT + O", hl.dsp.exec_cmd("normcap"))
     hl.bind(mainMod .. " + ALT + A", hl.dsp.exec_cmd("voxtype record toggle"))

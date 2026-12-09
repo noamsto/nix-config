@@ -21,7 +21,7 @@ fi
 
 # Set format-specific variables
 if [[ $record_type == "gif" ]]; then
-  keybind="Alt+Shift+R"
+  keybind="Super+Shift+G"
   encode_resolution="" # No downscaling for GIF - will downscale during conversion
   qp="20"              # Slightly lower quality for GIF since it gets converted anyway
   notification_id="recording-gif"
