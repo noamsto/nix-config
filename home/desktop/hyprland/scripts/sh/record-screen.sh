@@ -26,14 +26,12 @@ if [[ $record_type == "gif" ]]; then
   qp="20"              # Slightly lower quality for GIF since it gets converted anyway
   notification_id="recording-gif"
   icon="󰹑"
-  inhibitor_name="gif-recording"
 else
   keybind="Super+Shift+R"
   encode_resolution="" # Record at native resolution for MP4
   qp="18"              # High quality for direct MP4 use
   notification_id="recording-mp4"
   icon="󰐌"
-  inhibitor_name="mp4-recording"
 fi
 
 if pgrep -x "$target_process" >/dev/null; then
@@ -42,9 +40,6 @@ if pgrep -x "$target_process" >/dev/null; then
     # Stop recording
     pkill -INT -x "$target_process"
     rm -f "$record_type_file"
-
-    # Remove notification inhibitor
-    swaync-client --inhibitor-remove "$inhibitor_name" >/dev/null 2>&1
 
     # Show processing notification
     notify-send -i "$icon" \
@@ -234,9 +229,6 @@ else
 
     # Mark recording type
     echo "$record_type" >"$record_type_file"
-
-    # Add notification inhibitor for screen recording
-    swaync-client --inhibitor-add "$inhibitor_name" >/dev/null 2>&1
 
     # Start recording
     if [ -n "$encode_resolution" ]; then
