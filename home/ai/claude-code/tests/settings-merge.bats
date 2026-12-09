@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Regression suite for settings-merge.sh: deep-merges the nix overlay with the
-# caller's --settings layers, concatenating hooks, permission rules and
-# auto-mode rule lists, and
+# caller's --settings layers, concatenating hooks and permission rules and
+# appending only new auto-mode rule entries, and
 # rejects layers that would remove overlay hooks or rules. Run directly:
 #   bats home/ai/claude-code/tests/settings-merge.bats
 # or: nix build .#checks.x86_64-linux.deslop-guard
@@ -83,7 +83,9 @@ assert_fail() {
   jq -e '.autoMode.allow == ["$defaults", "overlay rule", "caller rule"]' "$output"
 }
 
-@test "repo settings.json keeps a single \$defaults after a host overlay" {
+# At runtime settings.json is user scope and Claude Code itself merges it with
+# the --settings overlay; this case covers only a caller passing it as a layer.
+@test "a caller layer like settings.json keeps a single \$defaults over a host overlay" {
   printf '%s' '{"autoMode":{"allow":["$defaults","host rule"]}}' >"$BATS_TEST_TMPDIR/host.json"
   run --separate-stderr bash "$MERGE" "$BATS_TEST_TMPDIR/host.json" "$SETTINGS"
   [ "$status" -eq 0 ]
