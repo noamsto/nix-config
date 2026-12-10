@@ -1,0 +1,14 @@
+direction: down
+
+lock: "flake.lock\nhouston bumped\ncontains PR #438"
+key: "options.nix\nvoxtype.gemini.keyFile"
+opt: "options.nix\nagentDashboard.geminiKeyFile\nNEW, default = voxtype key"
+args: "serverArgs\nNEW -gemini-key-file <path>\nwhen non-null"
+exec: "systemd Service.ExecStart"
+launchd: "launchd ProgramArguments"
+voice: "voice on only when\nHouston is enabled and the key is set"
+
+lock -> args
+key -> opt -> args
+args -> exec -> voice
+args -> launchd -> voice

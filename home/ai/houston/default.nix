@@ -6,7 +6,7 @@
   ...
 }: let
   enabled = osConfig.agentDashboard.enable;
-  inherit (osConfig.agentDashboard) peers tokenFile listenAddress;
+  inherit (osConfig.agentDashboard) peers tokenFile listenAddress geminiKeyFile;
   inherit (pkgs.stdenv.hostPlatform) isDarwin isLinux;
   # Home Manager rejects systemd.user on Darwin.
   linuxEnabled = enabled && isLinux;
@@ -55,7 +55,8 @@
     ++ lib.concatLists (lib.mapAttrsToList (name: url:
       ["-peer" "${name}=${url}"]
       ++ lib.optionals (tokenFile != null) ["-peer-token-file" "${name}=${tokenFile}"])
-    peers);
+    peers)
+    ++ lib.optionals (geminiKeyFile != null) ["-gemini-key-file" geminiKeyFile];
 
   # tmuxPackage first: houston must see the same tmux binary version
   # the user's tmux server runs, or control mode breaks on a
