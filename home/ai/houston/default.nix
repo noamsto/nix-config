@@ -6,13 +6,18 @@
   ...
 }: let
   enabled = osConfig.agentDashboard.enable;
-  inherit (osConfig.agentDashboard) peers tokenFile listenAddress geminiKeyFile;
+  inherit (osConfig.agentDashboard) peers tokenFile listenAddress geminiKeyFile extraHostnames;
   inherit (pkgs.stdenv.hostPlatform) isDarwin isLinux;
   # Home Manager rejects systemd.user on Darwin.
   linuxEnabled = enabled && isLinux;
   # houston only trusts Host values it can derive itself; the tsnet node's
   # name is not one of them.
-  hostnameArgs = lib.optionals (osConfig.services.localProxy.tailscale.enable or false) ["-hostname" osConfig.services.localProxy.tailscale.fqdn];
+  hostnameArgs =
+    lib.optionals (osConfig.services.localProxy.tailscale.enable or false) [
+      "-hostname"
+      osConfig.services.localProxy.tailscale.fqdn
+    ]
+    ++ lib.concatMap (name: ["-hostname" name]) extraHostnames;
   houstonPkg = inputs.houston.packages.${pkgs.stdenv.hostPlatform.system}.default;
 
   # Picks dev vs pinned at process start, so `houston-dev on/off` needs no
