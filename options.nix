@@ -141,6 +141,16 @@
           must still listen there.
         '';
       };
+      extraHostnames = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [];
+        example = ["houston.home.stole.ro"];
+        description = ''
+          Extra names passed to houston as repeated `-hostname`. Use for a name
+          houston cannot derive itself, such as a reverse-proxy vhost. Empty
+          keeps today's flags.
+        '';
+      };
     };
     username = lib.mkOption {
       type = lib.types.str;
