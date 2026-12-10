@@ -1,0 +1,15 @@
+direction: down
+
+lock: "flake.lock\nhouston @ 95a7792\nbefore PR #438"
+key: "options.nix\nvoxtype.gemini.keyFile\ntp-g6 sops path, mode 0400"
+args: "home/ai/houston/default.nix\nserverArgs\nno -gemini-key-file"
+exec: "systemd Service.ExecStart"
+launchd: "launchd ProgramArguments"
+hidden: "voice controls stay hidden"
+
+lock -> args
+key -> hidden
+args -> exec
+args -> launchd
+exec -> hidden
+launchd -> hidden

@@ -114,6 +114,17 @@
           needs a houston restart on every host.
         '';
       };
+      geminiKeyFile = lib.mkOption {
+        type = lib.types.nullOr (lib.types.strMatching "^/.*");
+        default = config.nix-config.voxtype.gemini.keyFile;
+        defaultText = lib.literalExpression "config.nix-config.voxtype.gemini.keyFile";
+        description = ''
+          Absolute path of a file holding the Gemini API key, passed to
+          houston as `-gemini-key-file`. A string, not a path, so the key
+          stays out of the Nix store and out of the service environment.
+          Null omits the flag. Defaults to the voxtype Gemini key.
+        '';
+      };
       listenAddress = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
         default = null;
