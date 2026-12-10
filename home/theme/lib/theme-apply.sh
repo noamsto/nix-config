@@ -105,9 +105,9 @@ write_state() {
     --arg timestamp "$timestamp" \
     --argjson failed "$failed_json" \
     '{theme: $theme, timestamp: $timestamp, failed: $failed, version: 1}' >"$tmp_state" || {
-    rm -f "$tmp_state"
-    return 1
-  }
+      rm -f "$tmp_state"
+      return 1
+    }
   chmod 644 "$tmp_state"
   mv "$tmp_state" "$STATE_FILE"
   log_debug "State saved: theme=$theme, failed=$failed_json"
@@ -228,10 +228,10 @@ update_kitty() {
     grep -v "^# theme-toggle:" "$kitty_config" 2>/dev/null |
       grep -v "^include.*/kitty/themes/" |
       sed "s|^font_family.*FiraCode Nerd Font.*|font_family FiraCode Nerd Font ${font_weight}|" >"$tmp_config" || {
-      record_failure "kitty"
-      rm -f "$tmp_config"
-      return 1
-    }
+        record_failure "kitty"
+        rm -f "$tmp_config"
+        return 1
+      }
 
     local final_config
     final_config=$(mktemp "${kitty_config}.XXXXXX") || {

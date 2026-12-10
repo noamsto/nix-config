@@ -584,10 +584,10 @@ update_foot() {
     -e "s|^include=.*/catppuccin-.*\.ini|include=${theme_file}|" \
     -e "s|^font=\(Fira Code Nerd Font:size=[0-9]*\)\(:weight=[a-z]*\)\?|font=\1${font_weight_suffix}|" \
     "$foot_config" >"$tmp_config" || {
-    record_failure "foot"
-    rm -f "$tmp_config"
-    return 1
-  }
+      record_failure "foot"
+      rm -f "$tmp_config"
+      return 1
+    }
   chmod 644 "$tmp_config"
   mv "$tmp_config" "$foot_config"
 
