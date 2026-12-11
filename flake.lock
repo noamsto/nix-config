@@ -1415,11 +1415,11 @@
         "nixpkgs-go": "nixpkgs-go"
       },
       "locked": {
-        "lastModified": 1796987698,
-        "narHash": "sha256-t77YEKF1s53EWm2aq0AVadtnQA8C+pZq3dwVBAghowE=",
+        "lastModified": 1796992314,
+        "narHash": "sha256-llOyzq/XlHM7Zyjtn79L4SgZlZcjHifIg41DY6CuTxY=",
         "owner": "noamsto",
         "repo": "houston",
-        "rev": "57507123e5e28ff34a07cf6e6ffc1d0aa7d0a2ad",
+        "rev": "fa90fa6297d5372609a3da5bf000d9e35e15459b",
         "type": "github"
       },
       "original": {
