@@ -46,12 +46,23 @@ class ConfigTest(unittest.TestCase):
     def test_upstreams_are_root_inputs(self):
         lock = json.loads(lock_file().read_text())
         upstreams = botcore.parse_upstreams(json.loads(config_file("upstreams.json").read_text()))
+        self.assertEqual(len(upstreams), 12)
         for source, name in upstreams.items():
             with self.subTest(input=name):
                 node = botcore._root_node(lock, name)
                 self.assertIsNotNone(node)
                 original = node["original"]
                 self.assertEqual(f'{original["owner"]}/{original["repo"]}', source)
+                run = botcore.select_run(
+                    event="workflow_dispatch",
+                    source=source,
+                    rev="0" * 40,
+                    upstreams={source: name},
+                    lock=lock,
+                    frozen=[],
+                )
+                self.assertEqual(run["mode"], "narrow")
+                self.assertEqual(run["input"], name)
 
 
 if __name__ == "__main__":

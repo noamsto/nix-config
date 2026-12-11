@@ -1,0 +1,27 @@
+direction: down
+title: "After: one substituter decision, taken from lib/caches.nix"
+
+lib: "lib/caches.nix — single source of truth"
+step: "nix_cache.py substituter (id: substituter)" {
+  direction: down
+  cachix: "Cachix URLs → CACHIX_PULL_NAMES / cachix `with.name`"
+  extra: "non-Cachix URLs + all trusted keys\n→ NIX_CONFIG extra-substituters /\nextra-trusted-public-keys"
+  assert: "assert against `nix config show`\nmissing_from() names what is absent"
+
+  cachix -> extra
+  extra -> assert
+}
+build: "nix-fast-build --skip-cached"
+fork: "determinate-nix substituted\nfrom install.determinate.systems" {
+  style.fill: "#e3ffe9"
+}
+gate: "analyze --expected-steps gains substituter\n⇒ decide blocks a broken cache"
+allow: ".github/upstreams.json — 12 noamsto app inputs\n⇒ an app bump takes the narrow path" {
+  style.fill: "#e3f0ff"
+}
+
+lib -> step
+step -> build
+build -> fork
+step -> gate
+allow -> build: "prepare --only <input>"

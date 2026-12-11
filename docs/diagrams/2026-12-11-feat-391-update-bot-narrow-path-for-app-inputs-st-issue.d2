@@ -1,0 +1,35 @@
+direction: down
+title: "Before: the builder and the pusher read different cache lists"
+
+builder: "builder — build.yml, check job" {
+  direction: down
+  cachix: "cachix-action: `cachix use` × 11"
+  conf: "~/.config/nix/nix.conf\nsubstituters = the 11 Cachix caches\n(replaces the installer's set)"
+  r2conf: "NIX_CONFIG\nextra-substituters = R2 only"
+  nfb: "nix-fast-build --skip-cached\nbuilds by .drv path, flake nixConfig ignored"
+  fork: "determinate-nix 3.24/3.25\n+ its gtest suite 35–50 min, every run" {
+    style.fill: "#ffe3e3"
+  }
+
+  cachix -> conf
+  conf -> nfb
+  r2conf -> nfb
+  nfb -> fork: "cache miss"
+}
+
+pusher: "pusher — nix_cache.py push" {
+  direction: down
+  caches: "lib/caches.nix\n(does list install.determinate.systems)"
+  lookup: "lookup: an upstream cache has it"
+  upload: "so nothing is uploaded to R2"
+
+  caches -> lookup
+  lookup -> upload
+}
+
+fork -> pusher.lookup: "the one path R2 never receives" {
+  style.stroke-dash: 3
+}
+upload -> builder.r2conf: "R2 cannot serve it next run" {
+  style.stroke-dash: 3
+}
