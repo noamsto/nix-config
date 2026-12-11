@@ -2250,10 +2250,8 @@ class CachesStateTest(unittest.TestCase):
             + self.list_body(text, "extraTrustedPublicKeys")
         ]
         self.assertTrue(keys)
-        # The mock returns the parse verbatim: --apply does not run here, so this
-        # compares load_caches's unpacking (r2, the keys it takes from
-        # data["keys"], upstreams with the R2 URL dropped) against the parse.
-        # The --apply union itself is asserted in LoadCachesTest.
+        # This mock returns the parse verbatim (--apply never runs), so the test
+        # covers load_caches's unpacking; LoadCachesTest asserts the selector.
         data = {
             "r2": {
                 "url": self.r2_value(text, "url"),

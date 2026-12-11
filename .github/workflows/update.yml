@@ -44,11 +44,9 @@ defaults:
 # .github/upstreams.json, then the same attempt gate and land path run. A narrow
 # block fails the run (error annotation and the step summary) instead of touching
 # the update-blocked issue (the nightly retries and reports there). The allowlist
-# lives in .github/upstreams.json, which maps each noamsto/* app input this flake
-# tracks (tmux-og, dispatcher, houston, hookyard, forged, agent-smith, resolved,
-# resolved.nvim -> resolved-nvim, wtc, zr, aegis-lock, jellarr) to its root input;
-# a producer that ships cascade-notify.yml triggers the run automatically, and any
-# other app bump can be driven by hand with
+# lives in .github/upstreams.json, which maps every noamsto/* app input this flake
+# tracks to its root input; a producer that ships cascade-notify.yml triggers the
+# run automatically, and any other app bump can be driven by hand with
 # `gh workflow run update.yml -f source=noamsto/<repo> -f rev=<40-hex>`.
 #
 # Trust invariant: schedule and dispatch runs only, on main only (every job gates
