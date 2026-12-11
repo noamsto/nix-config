@@ -58,6 +58,10 @@ class Caches:
     r2_url: str
     public_key: str
     upstreams: list
+    # Required, never defaulted: cmd_substituter asserts that every promised
+    # key reached nix, so a Caches built without keys would silently make that
+    # check pass instead of failing.
+    keys: list
 
 
 @dataclasses.dataclass
@@ -121,9 +125,15 @@ def run_json(cmd, error=RuntimeError):
 
 
 def load_caches(repo_root):
+    # Both key lists are selected: the trusted keys of lib/caches.nix are the
+    # source of truth for what the steps may verify against, and the CI step
+    # must be able to assert that every one of them reached nix's config.
     apply = (
         "c: { r2 = c.r2; substituters = c.substituters; "
-        "extraSubstituters = c.extraSubstituters; }"
+        "extraSubstituters = c.extraSubstituters; "
+        "trustedPublicKeys = c.trustedPublicKeys; "
+        "extraTrustedPublicKeys = c.extraTrustedPublicKeys; "
+        "keys = c.trustedPublicKeys ++ c.extraTrustedPublicKeys; }"
     )
     data = run_json(
         [
@@ -140,7 +150,7 @@ def load_caches(repo_root):
     upstreams = [
         s for s in data["substituters"] + data["extraSubstituters"] if s != r2_url
     ]
-    return Caches(r2_url, data["r2"]["publicKey"], upstreams)
+    return Caches(r2_url, data["r2"]["publicKey"], upstreams, data["keys"])
 
 
 def eval_selector(selector, flake="."):
@@ -265,11 +275,35 @@ def tools_flake():
     return "."
 
 
-def extend_nix_config(existing, url, public_key):
-    """NIX_CONFIG value with the R2 cache appended after any existing value."""
+def upstream_substituters(urls, r2_url):
+    """The upstream substituters the CI step adds through NIX_CONFIG: every
+    non-Cachix URL but R2, in lib/caches.nix's order, without a trailing slash.
+    Cachix URLs are cachix-action's job (CACHIX_PULL_NAMES), and `cachix use`
+    rewrites nix.conf's `substituters`, so they cannot be added here."""
+    r2_url = r2_url.rstrip("/")
+    kept = []
+    for url in urls:
+        normalized = url.rstrip("/")
+        if normalized == r2_url or normalized.endswith(".cachix.org"):
+            continue
+        kept.append(normalized)
+    return kept
+
+
+def missing_from(shown, expected):
+    """The names in `expected` that `shown` does not have, in expected order."""
+    present = set(shown)
+    return [name for name in expected if name not in present]
+
+
+def extend_nix_config(existing, substituters, keys):
+    """NIX_CONFIG value with R2 first, then the upstream substituters, and the
+    trusted key union appended after any existing value. The key lists in
+    lib/caches.nix are not host-paired, so no pairing is derived here; keys are
+    de-duplicated because the R2 key is also in trustedPublicKeys."""
     lines = [existing.rstrip("\n")] if existing.strip() else []
-    lines.append(f"extra-substituters = {url}")
-    lines.append(f"extra-trusted-public-keys = {public_key}")
+    lines.append(f"extra-substituters = {' '.join(substituters)}")
+    lines.append(f"extra-trusted-public-keys = {' '.join(dict.fromkeys(keys))}")
     return "\n".join(lines) + "\n"
 
 
@@ -305,9 +339,11 @@ def fail(message):
 def cmd_substituter(args):
     caches = load_caches(REPO_ROOT)
     url = caches.r2_url
+    substituters = [url.rstrip("/")] + upstream_substituters(caches.upstreams, url)
+    keys = [caches.public_key] + caches.keys
     child_env = dict(os.environ)
     child_env["NIX_CONFIG"] = extend_nix_config(
-        child_env.get("NIX_CONFIG", ""), url, caches.public_key
+        child_env.get("NIX_CONFIG", ""), substituters, keys
     )
     env_file = child_env.get("GITHUB_ENV")
     if env_file:
@@ -326,6 +362,34 @@ def cmd_substituter(args):
     if url not in proc.stdout.split():
         return fail(
             f"{url} is not in the effective substituters: {proc.stdout.strip()}"
+        )
+    # Everything lib/caches.nix promises, not just R2: a cache listed there but
+    # unusable by the build is the failure this step exists to catch.
+    missing = missing_from(
+        [s.rstrip("/") for s in proc.stdout.split()], substituters
+    )
+    if missing:
+        return fail(
+            f"not in the effective substituters: {' '.join(missing)}"
+            f" (nix config show substituters: {proc.stdout.strip()})"
+        )
+
+    proc = subprocess.run(
+        ["nix", "config", "show", "trusted-public-keys"],
+        capture_output=True,
+        text=True,
+        env=child_env,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return fail(
+            f"nix config show trusted-public-keys failed: {proc.stderr.strip()}"
+        )
+    missing = missing_from(proc.stdout.split(), keys)
+    if missing:
+        return fail(
+            f"not in the effective trusted-public-keys: {' '.join(missing)}"
+            f" (nix config show trusted-public-keys: {proc.stdout.strip()})"
         )
 
     try:

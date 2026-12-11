@@ -33,9 +33,15 @@ env:
   # installer's extra-conf adds, and nix-fast-build builds by .drv path where the
   # flake's nixConfig does not apply. extraPullNames is the only route that sticks
   # for the Cachix caches: without nixos-raspberrypi here, the Pi kernel compiles
-  # instead of substituting. The R2 cache is added through NIX_CONFIG
-  # `extra-substituters` by the Configure R2 substituter step, which a nix.conf
-  # `substituters =` line cannot drop.
+  # instead of substituting. The non-Cachix upstreams (cache.nixos.org,
+  # install.determinate.systems, cache.numtide.com) and R2 are added through the
+  # Configure R2 substituter step's NIX_CONFIG `extra-substituters` /
+  # `extra-trusted-public-keys` instead, because a nix.conf `substituters =` line
+  # cannot drop an extra substituter. Parallelism: these are 4 vCPU / 16 GB
+  # runners and the checks, packages, devShells and formatter steps pass no `-j`,
+  # so nix-fast-build takes `max-jobs` from the nix configuration, while the
+  # example host keeps `--max-jobs 1` because priors' CPU-bound property tests
+  # time out at 10 m when they share the runner.
   # SYNC: the cachix.org entries of lib/caches.nix, minus nix-community (the `name` of the three cachix-action steps).
   CACHIX_PULL_NAMES: vicinae,nix-amd-ai,wtc,noctalia,lazytmux,dispatcher,jovian-nixos,nixpkgs-unfree,yazi,nixos-raspberrypi
   # R2 cache (lib/caches.nix r2): public bucket name and S3 endpoint. The signing
@@ -97,9 +103,12 @@ jobs:
           skipPush: true
 
       # cachix use rewrites nix.conf's substituters and nix-fast-build ignores the
-      # flake's nixConfig, so the R2 cache goes in through NIX_CONFIG (exported via
-      # $GITHUB_ENV to every later step). The step fails unless Nix really queries R2.
+      # flake's nixConfig, so R2 plus the non-Cachix upstreams go in through
+      # NIX_CONFIG (exported via $GITHUB_ENV to every later step). The step fails
+      # when any substituter or trusted key is missing from the effective config,
+      # and the sentinel build proves Nix really queries R2.
       - name: Configure R2 substituter
+        id: substituter
         continue-on-error: ${{ inputs.report }}
         run: python3 scripts/nix-cache/nix_cache.py substituter
 
@@ -172,7 +181,7 @@ jobs:
         if: ${{ always() && inputs.report }}
         env:
           STEPS: ${{ toJSON(steps) }}
-        run: python3 scripts/update-bot/update_bot.py analyze --system x86_64-linux --job check --logs "$RUNNER_TEMP/logs" --steps-json "$STEPS" --expected-steps "checks packages devshells formatter example flake-check" --base-dir "$RUNNER_TEMP/base" --out "$RUNNER_TEMP/report/report.json"
+        run: python3 scripts/update-bot/update_bot.py analyze --system x86_64-linux --job check --logs "$RUNNER_TEMP/logs" --steps-json "$STEPS" --expected-steps "substituter checks packages devshells formatter example flake-check" --base-dir "$RUNNER_TEMP/base" --out "$RUNNER_TEMP/report/report.json"
 
       - name: Upload report
         if: ${{ always() && inputs.report }}
@@ -224,8 +233,11 @@ jobs:
           extraPullNames: ${{ env.CACHIX_PULL_NAMES }}
           skipPush: true
 
-      # As in the check job: adds R2 through NIX_CONFIG and proves Nix queries it.
+      # As in the check job: adds R2 plus the non-Cachix upstreams through
+      # NIX_CONFIG, checks every substituter and key in the effective config, and
+      # proves Nix really queries R2.
       - name: Configure R2 substituter
+        id: substituter
         continue-on-error: ${{ inputs.report }}
         run: python3 scripts/nix-cache/nix_cache.py substituter
 
@@ -253,7 +265,7 @@ jobs:
         if: ${{ always() && inputs.report }}
         env:
           STEPS: ${{ toJSON(steps) }}
-        run: python3 scripts/update-bot/update_bot.py analyze --system aarch64-darwin --job darwin --logs "$RUNNER_TEMP/logs" --steps-json "$STEPS" --expected-steps "darwin-packages" --base-dir "$RUNNER_TEMP/base" --out "$RUNNER_TEMP/report/report.json"
+        run: python3 scripts/update-bot/update_bot.py analyze --system aarch64-darwin --job darwin --logs "$RUNNER_TEMP/logs" --steps-json "$STEPS" --expected-steps "substituter darwin-packages" --base-dir "$RUNNER_TEMP/base" --out "$RUNNER_TEMP/report/report.json"
 
       - name: Upload report
         if: ${{ always() && inputs.report }}
@@ -313,8 +325,11 @@ jobs:
           extraPullNames: ${{ env.CACHIX_PULL_NAMES }}
           skipPush: true
 
-      # As in the check job: adds R2 through NIX_CONFIG and proves Nix queries it.
+      # As in the check job: adds R2 plus the non-Cachix upstreams through
+      # NIX_CONFIG, checks every substituter and key in the effective config, and
+      # proves Nix really queries R2.
       - name: Configure R2 substituter
+        id: substituter
         continue-on-error: ${{ inputs.report }}
         run: python3 scripts/nix-cache/nix_cache.py substituter
 
@@ -360,7 +375,7 @@ jobs:
         if: ${{ always() && inputs.report }}
         env:
           STEPS: ${{ toJSON(steps) }}
-        run: python3 scripts/update-bot/update_bot.py analyze --system aarch64-linux --job aarch64-linux --logs "$RUNNER_TEMP/logs" --steps-json "$STEPS" --expected-steps "rpi4 arm-packages arm-devshells" --base-dir "$RUNNER_TEMP/base" --out "$RUNNER_TEMP/report/report.json"
+        run: python3 scripts/update-bot/update_bot.py analyze --system aarch64-linux --job aarch64-linux --logs "$RUNNER_TEMP/logs" --steps-json "$STEPS" --expected-steps "substituter rpi4 arm-packages arm-devshells" --base-dir "$RUNNER_TEMP/base" --out "$RUNNER_TEMP/report/report.json"
 
       - name: Upload report
         if: ${{ always() && inputs.report }}

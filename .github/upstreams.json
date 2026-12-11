@@ -1,4 +1,14 @@
 {
+  "noamsto/aegis-lock": "aegis-lock",
+  "noamsto/agent-smith": "agent-smith",
+  "noamsto/dispatcher": "dispatcher",
+  "noamsto/forged": "forged",
+  "noamsto/hookyard": "hookyard",
+  "noamsto/houston": "houston",
+  "noamsto/jellarr": "jellarr",
+  "noamsto/resolved": "resolved",
+  "noamsto/resolved.nvim": "resolved-nvim",
   "noamsto/tmux-og": "tmux-og",
-  "noamsto/dispatcher": "dispatcher"
+  "noamsto/wtc": "wtc",
+  "noamsto/zr": "zr"
 }

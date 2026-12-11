@@ -796,26 +796,156 @@ class LocalPathInfoTest(unittest.TestCase):
 
 class NixConfigTest(unittest.TestCase):
     def test_existing_value_kept_and_two_lines_appended(self):
-        out = nc.extend_nix_config("max-jobs = 4\n", "https://c", "k:1")
+        out = nc.extend_nix_config("max-jobs = 4\n", ["https://r2.example"], ["k:1"])
         self.assertEqual(
             out.splitlines(),
             [
                 "max-jobs = 4",
-                "extra-substituters = https://c",
+                "extra-substituters = https://r2.example",
                 "extra-trusted-public-keys = k:1",
             ],
         )
 
     def test_empty_existing(self):
-        out = nc.extend_nix_config("", "https://c", "k:1")
+        out = nc.extend_nix_config("", ["https://r2.example"], ["k:1"])
         self.assertEqual(
             out.splitlines(),
-            ["extra-substituters = https://c", "extra-trusted-public-keys = k:1"],
+            [
+                "extra-substituters = https://r2.example",
+                "extra-trusted-public-keys = k:1",
+            ],
+        )
+
+    def test_two_upstreams_and_two_keys(self):
+        out = nc.extend_nix_config(
+            "max-jobs = 4\n",
+            [
+                "https://r2.example",
+                "https://vicinae.cachix.org",
+                "https://cache.nixos.org",
+                "https://install.determinate.systems",
+            ],
+            ["nix-config-r2-1:K1", "cache.nixos.org-1:K2"],
+        )
+        self.assertEqual(
+            out.splitlines(),
+            [
+                "max-jobs = 4",
+                (
+                    "extra-substituters = https://r2.example"
+                    " https://vicinae.cachix.org https://cache.nixos.org"
+                    " https://install.determinate.systems"
+                ),
+                "extra-trusted-public-keys = nix-config-r2-1:K1 cache.nixos.org-1:K2",
+            ],
+        )
+
+    def test_repeated_key_emitted_once(self):
+        # [caches.public_key] + caches.keys carries the R2 key twice.
+        out = nc.extend_nix_config(
+            "", ["https://r2.example"], ["nix-config-r2-1:K1", "nix-config-r2-1:K1"]
+        )
+        self.assertEqual(
+            out.splitlines()[1],
+            "extra-trusted-public-keys = nix-config-r2-1:K1",
         )
 
     def test_github_env_heredoc(self):
         out = nc.render_github_env("NIX_CONFIG", "a\nb\n", delimiter="EOF_X")
         self.assertEqual(out, "NIX_CONFIG<<EOF_X\na\nb\nEOF_X\n")
+
+
+class MissingFromTest(unittest.TestCase):
+    def test_all_present_is_empty(self):
+        self.assertEqual(nc.missing_from(["a", "b"], ["a", "b"]), [])
+
+    def test_missing_substituter_is_named(self):
+        self.assertEqual(nc.missing_from(["a"], ["a", "b"]), ["b"])
+
+    def test_nothing_shown_names_everything(self):
+        self.assertEqual(nc.missing_from([], ["a"]), ["a"])
+
+
+class UpstreamSubstitutersTest(unittest.TestCase):
+    R2 = "https://r2.example"
+
+    def test_keeps_non_cachix_non_r2_in_order(self):
+        got = nc.upstream_substituters(
+            [
+                "https://cache.nixos.org",
+                "https://vicinae.cachix.org",
+                "https://r2.example",
+                "https://install.determinate.systems",
+                "https://nix-community.cachix.org",
+                "https://cache.numtide.com",
+            ],
+            self.R2,
+        )
+        self.assertEqual(
+            got,
+            [
+                "https://cache.nixos.org",
+                "https://install.determinate.systems",
+                "https://cache.numtide.com",
+            ],
+        )
+
+    def test_trailing_slash_is_stripped(self):
+        got = nc.upstream_substituters(
+            ["https://cache.nixos.org/", "https://r2.example/"], self.R2
+        )
+        self.assertEqual(got, ["https://cache.nixos.org"])
+
+    def test_empty_input_is_empty(self):
+        self.assertEqual(nc.upstream_substituters([], self.R2), [])
+
+
+class LoadCachesTest(unittest.TestCase):
+    DATA: ClassVar[dict] = {
+        "r2": {"url": "https://r2.example", "publicKey": "r2-key:PUB"},
+        "substituters": ["https://cache.nixos.org", "https://r2.example"],
+        "extraSubstituters": ["https://cache.numtide.com"],
+        "trustedPublicKeys": ["r2-key:PUB", "cache.nixos.org-1:K1"],
+        "extraTrustedPublicKeys": ["niks3.numtide.com-1:K2"],
+        "keys": [
+            "r2-key:PUB",
+            "cache.nixos.org-1:K1",
+            "niks3.numtide.com-1:K2",
+        ],
+    }
+
+    def run_load(self):
+        seen = []
+
+        def fake_run_json(cmd, error=RuntimeError):
+            seen.append(cmd)
+            return self.DATA
+
+        with mock.patch.object(nc, "run_json", fake_run_json):
+            return nc.load_caches("/repo"), seen
+
+    def test_apply_selects_both_key_lists(self):
+        _, seen = self.run_load()
+        apply = seen[0][seen[0].index("--apply") + 1]
+        self.assertIn("trustedPublicKeys", apply)
+        self.assertIn("extraTrustedPublicKeys", apply)
+        # The union clause is what the selector exists for: without it the
+        # returned JSON has no "keys" and load_caches raises KeyError in every
+        # command that loads the caches.
+        self.assertIn(
+            "keys = c.trustedPublicKeys ++ c.extraTrustedPublicKeys", apply
+        )
+
+    def test_keys_and_upstreams_are_returned(self):
+        caches, _ = self.run_load()
+        self.assertEqual(caches.r2_url, "https://r2.example")
+        self.assertEqual(caches.public_key, "r2-key:PUB")
+        self.assertEqual(caches.keys, self.DATA["keys"])
+        # R2 is the cache being pushed to, never one of its own upstreams.
+        self.assertEqual(
+            caches.upstreams,
+            ["https://cache.nixos.org", "https://cache.numtide.com"],
+        )
 
 
 class MatchingLinesTest(unittest.TestCase):
@@ -849,7 +979,9 @@ class ParseModtimeTest(unittest.TestCase):
         self.assertEqual(got, NOW)
 
 
-CACHES = nc.Caches("https://r2.example", "r2-key:PUB", ["https://up.example"])
+CACHES = nc.Caches(
+    "https://r2.example", "r2-key:PUB", ["https://up.example"], []
+)
 
 
 def proc(returncode=0, stdout=""):
@@ -890,7 +1022,10 @@ class LookupTest(unittest.TestCase):
         self.assertEqual(self.kind(), "absent")
 
     CACHES2 = nc.Caches(
-        "https://r2.example", "r2-key:PUB", ["https://up1.example", "https://up2.example"]
+        "https://r2.example",
+        "r2-key:PUB",
+        ["https://up1.example", "https://up2.example"],
+        [],
     )
 
     def lookup2(self, outcomes, local=False):
@@ -1177,6 +1312,134 @@ class RealiseTest(unittest.TestCase):
             self.assertEqual(len(self.builds(calls)), 2)
             self.assertTrue(any(c[0] == "nix-store" for c in calls))
             self.assertEqual(invalid, {"/nix/store/x-invalid"})
+
+
+class SubstituterTest(unittest.TestCase):
+    """cmd_substituter owns the invariant: every substituter and key caches.nix
+    promises reaches the nix configuration the later steps read."""
+
+    def run_substituter(self, caches, substituters, keys, sentinel=True):
+        out, err = io.StringIO(), io.StringIO()
+
+        def fake_run(cmd, **kwargs):
+            if cmd[:3] == ["nix", "config", "show"]:
+                shown = substituters if cmd[3] == "substituters" else keys
+                return proc(0, "\n".join(shown) + "\n")
+            return proc(0)
+
+        with tempfile.TemporaryDirectory() as dir_:
+            env_file = os.path.join(dir_, "env")
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(
+                    mock.patch.dict(os.environ, {"GITHUB_ENV": env_file, "NIX_CONFIG": ""})
+                )
+                stack.enter_context(
+                    mock.patch.object(nc, "load_caches", lambda root: caches)
+                )
+                stack.enter_context(mock.patch.object(nc.subprocess, "run", fake_run))
+                stack.enter_context(
+                    mock.patch.object(
+                        nc, "fetch_text", lambda url: "StoreDir: /nix/store\n"
+                    )
+                )
+                stack.enter_context(
+                    mock.patch.object(
+                        nc, "matching_lines", lambda output, url: (["sentinel"], sentinel)
+                    )
+                )
+                stack.enter_context(contextlib.redirect_stdout(out))
+                stack.enter_context(contextlib.redirect_stderr(err))
+                code = nc.cmd_substituter(argparse.Namespace())
+            written = (
+                Path(env_file).read_text() if os.path.exists(env_file) else ""
+            )
+        return code, out.getvalue(), err.getvalue(), written
+
+    def test_missing_substituter_fails_naming_it(self):
+        caches = nc.Caches(
+            "https://r2.example",
+            "r2-key:PUB",
+            ["https://up.example", "https://cache.nixos.org"],
+            [],
+        )
+        code, _, err, _ = self.run_substituter(
+            caches,
+            ["https://r2.example", "https://up.example"],
+            ["r2-key:PUB"],
+        )
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "not in the effective substituters: https://cache.nixos.org", err
+        )
+
+    def test_github_env_is_written_before_the_assertion_fails(self):
+        caches = nc.Caches(
+            "https://r2.example",
+            "r2-key:PUB",
+            ["https://up.example", "https://cache.nixos.org"],
+            [],
+        )
+        code, _, _, written = self.run_substituter(
+            caches,
+            ["https://r2.example"],
+            ["r2-key:PUB"],
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("extra-substituters = https://r2.example", written)
+        self.assertIn("https://cache.nixos.org", written)
+
+    def test_everything_shown_passes(self):
+        caches = nc.Caches(
+            "https://r2.example",
+            "r2-key:PUB",
+            ["https://up.example", "https://cache.nixos.org"],
+            ["cache.nixos.org-1:K1"],
+        )
+        code, _, err, written = self.run_substituter(
+            caches,
+            ["https://r2.example", "https://up.example", "https://cache.nixos.org"],
+            ["r2-key:PUB", "cache.nixos.org-1:K1"],
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        self.assertIn(
+            "extra-substituters = https://r2.example https://up.example"
+            " https://cache.nixos.org",
+            written,
+        )
+        # The R2 key is in both public_key and keys; it is emitted once.
+        self.assertIn(
+            "extra-trusted-public-keys = r2-key:PUB cache.nixos.org-1:K1", written
+        )
+
+    def test_missing_key_fails_naming_it(self):
+        # cache.nixos.org-1 is already trusted by the installer, so an "at least
+        # one key" check would pass while a key that signs a real substituter
+        # (cache.flakehub.com-3 signs install.determinate.systems) stayed dropped.
+        caches = nc.Caches(
+            "https://r2.example",
+            "r2-key:PUB",
+            ["https://up.example"],
+            ["cache.flakehub.com-3:K3"],
+        )
+        code, _, err, _ = self.run_substituter(
+            caches,
+            ["https://r2.example", "https://up.example"],
+            ["r2-key:PUB"],
+        )
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "not in the effective trusted-public-keys: cache.flakehub.com-3:K3", err
+        )
+
+    def test_sentinel_never_querying_r2_fails(self):
+        # The probe that proves the cache is really reachable stays in place.
+        caches = nc.Caches("https://r2.example", "r2-key:PUB", [], [])
+        code, _, err, _ = self.run_substituter(
+            caches, ["https://r2.example"], ["r2-key:PUB"], sentinel=False
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("nix never queried https://r2.example", err)
 
 
 def enter_fake_repo(stack):
@@ -1792,16 +2055,20 @@ class StageTest(unittest.TestCase):
         self.assertEqual(leftovers, [])
 
 
+def repo_file(case, relative):
+    """Text of a repo file the nix-cache check copies beside nix_cache.py
+    (`src/`) or that lives in the checkout. Never looks further out than those
+    two, so the sandboxed check cannot read the flake around it."""
+    here = Path(nc.__file__).resolve().parent
+    for candidate in (here / Path(relative).name, here / relative):
+        if candidate.exists():
+            return candidate.read_text()
+    case.fail(f"{relative} not found beside nix_cache.py or in the checkout")
+
+
 class RootsTest(unittest.TestCase):
     def build_yml(self):
-        here = Path(nc.__file__).resolve().parent
-        for candidate in (
-            here / "build.yml",
-            here / "../../.github/workflows/build.yml",
-        ):
-            if candidate.exists():
-                return candidate.read_text()
-        self.fail("build.yml not found beside nix_cache.py or in .github/workflows")
+        return repo_file(self, "../../.github/workflows/build.yml")
 
     def jobs_sections(self, workflow):
         """job name -> its section of build.yml (top-level keys under jobs:)."""
@@ -1819,6 +2086,262 @@ class RootsTest(unittest.TestCase):
             built = set(re.findall(r"-f \.#(\S+)", section))
             self.assertEqual(built, set(spec["roots"]), job)
             self.assertIn(f"nix_cache.py push --job {job}", section)
+
+
+class WorkflowWiringTest(unittest.TestCase):
+    """The substituter assertion must be able to fail in front of the bot.
+
+    The three Configure R2 substituter steps carry
+    `continue-on-error: ${{ inputs.report }}`, so on exactly the bot runs a
+    failed assertion does not fail the job; it reaches `decide` only if the
+    step has an `id:` and that id is in the same job's
+    `analyze --expected-steps`. Both halves are asserted here, per job."""
+
+    def build_yml(self):
+        return repo_file(self, "../../.github/workflows/build.yml")
+
+    def jobs_sections(self, workflow):
+        """job name -> its section of build.yml (same split as RootsTest)."""
+        _, _, jobs = workflow.partition("\njobs:\n")
+        parts = re.split(r"^  ([A-Za-z0-9_-]+):\s*$", jobs, flags=re.MULTILINE)
+        return dict(zip(parts[1::2], parts[2::2]))
+
+    def substituter_step(self, section):
+        """The one Configure R2 substituter step of a job section: a step runs
+        from its `- ` line to the next step (`- ` at the job's step indent), so
+        the `id:` read here can only be this step's own."""
+        steps = re.split(r"^      - ", section, flags=re.MULTILINE)[1:]
+        found = [
+            step
+            for step in steps
+            if re.match(r"name: Configure R2 substituter\s*$", step, flags=re.MULTILINE)
+        ]
+        self.assertEqual(len(found), 1, "expected one Configure R2 substituter step")
+        return found[0]
+
+    def test_substituter_assertion_reaches_the_analyzer(self):
+        sections = self.jobs_sections(self.build_yml())
+        jobs = {
+            job: section
+            for job, section in sections.items()
+            if "nix_cache.py substituter" in section
+        }
+        self.assertTrue(jobs, "no job runs nix_cache.py substituter")
+
+        problems = []
+        for job, section in jobs.items():
+            step = self.substituter_step(section)
+            found = re.search(r"^        id: (\S+)\s*$", step, flags=re.MULTILINE)
+            if found is None:
+                problems.append(
+                    f"{job}: the Configure R2 substituter step has no `id:` "
+                    "(expected `id: substituter`)"
+                )
+            step_id = found.group(1) if found else "substituter"
+
+            expected = re.findall(
+                r'--expected-steps "([^"]*)"', section, flags=re.MULTILINE
+            )
+            self.assertEqual(len(expected), 1, f"{job}: expected one analyze step")
+            if step_id not in expected[0].split():
+                problems.append(
+                    f"{job}: --expected-steps {expected[0]!r} is missing {step_id!r}"
+                )
+
+        self.assertEqual(problems, [], "\n".join(problems))
+
+
+class CachesStateTest(unittest.TestCase):
+    """lib/caches.nix's substituters and CI's sinks: every entry has exactly one
+    sink, and the parser that reads the file cannot silently cover less.
+
+    The check tree has python3 only (no nix binary, no store write), so the four
+    list bodies are parsed as text. Bare identifiers (r2.url, r2.publicKey) are
+    kept as text and resolved against the r2 attr beside them."""
+
+    def caches_nix(self):
+        return repo_file(self, "../../lib/caches.nix")
+
+    def list_body(self, text, attr):
+        """Entries of one list attribute as (is_quoted, token) pairs: quoted
+        strings and bare identifiers (r2.url), comments stripped. Token-based,
+        not line-based, so a shape change such as two entries on one line cannot
+        hide one of them. The attribute must be exactly one list literal, so a
+        shape like `trustedPublicKeys = commonKeys ++ [ r2.publicKey ];` fails
+        here instead of yielding a fabricated subset."""
+        # Comments go first: one of them holds a semicolon, which would
+        # otherwise end the attribute body early.
+        text = re.sub(r"#[^\n]*", "", text)
+        found = re.search(
+            rf"^\s*{attr} =\s*(.*?);", text, flags=re.MULTILINE | re.DOTALL
+        )
+        self.assertIsNotNone(found, f"{attr} is not defined in caches.nix")
+        body = found.group(1).strip()
+        literal = re.fullmatch(r"\[(.*)\]", body, flags=re.DOTALL)
+        self.assertIsNotNone(
+            literal, f"{attr} in caches.nix is not a single list literal: {body[:60]!r}"
+        )
+        self.assertEqual(
+            re.sub(r'"[^"]*"|[\w.]+', "", literal.group(1)).strip(),
+            "",
+            f"{attr} in caches.nix holds text the parser cannot read",
+        )
+        return [
+            (quoted != "", quoted or bare)
+            for quoted, bare in re.findall(r'"([^"]*)"|([\w.]+)', literal.group(1))
+        ]
+
+    def r2_value(self, text, field):
+        found = re.search(rf'^\s*{field} = "(.*?)";', text, flags=re.MULTILINE)
+        self.assertIsNotNone(found, f"r2.{field} is not a string literal in caches.nix")
+        return found.group(1)
+
+    # The only bare identifiers a list may hold, and the r2 field each resolves
+    # to. Any other token fails loudly: a shape change that introduces one must
+    # not leave these tests comparing fabricated text.
+    BARE_IDS: ClassVar[dict] = {"r2.url": "url", "r2.publicKey": "publicKey"}
+
+    def resolve(self, text, entry):
+        """The value of one (is_quoted, token) entry. A quoted string is its own
+        value; a known bare identifier resolves to its r2 field."""
+        is_quoted, token = entry
+        if is_quoted:
+            return token
+        if token in self.BARE_IDS:
+            return self.r2_value(text, self.BARE_IDS[token])
+        self.fail(
+            f"caches.nix has the bare identifier {token!r}, which is neither a "
+            f"quoted string nor one of {sorted(self.BARE_IDS)}; the parser "
+            "cannot tell what value it stands for"
+        )
+
+    def cachix_pull_names(self, workflow):
+        found = re.search(r"^  CACHIX_PULL_NAMES: (\S+)\s*$", workflow, flags=re.MULTILINE)
+        self.assertIsNotNone(found, "CACHIX_PULL_NAMES is not in build.yml's env")
+        return found.group(1).split(",")
+
+    def cachix_action_names(self, workflow):
+        """`with.name:` of every cachix-action step. A step runs from its `uses:`
+        line to the next step, so the substituter step's own `- name:` value can
+        never be read as this one."""
+        steps = re.findall(
+            r"^\s*- uses: cachix/cachix-action@\S+.*?(?=^\s*- |\Z)",
+            workflow,
+            flags=re.MULTILINE | re.DOTALL,
+        )
+        self.assertTrue(steps, "no cachix-action step in build.yml")
+        names = []
+        for step in steps:
+            found = re.search(r"^[ \t]+name: (\S+)\s*$", step, flags=re.MULTILINE)
+            self.assertIsNotNone(found, f"cachix-action step without with.name: {step!r}")
+            names.append(found.group(1))
+        return names
+
+    def substituter_steps(self, workflow):
+        return re.findall(
+            r"^\s*- name: Configure R2 substituter\s*$", workflow, flags=re.MULTILINE
+        )
+
+    def test_key_lists_are_what_load_caches_returns(self):
+        text = self.caches_nix()
+        keys = [
+            self.resolve(text, entry)
+            for entry in self.list_body(text, "trustedPublicKeys")
+            + self.list_body(text, "extraTrustedPublicKeys")
+        ]
+        self.assertTrue(keys)
+        # This mock returns the parse verbatim (--apply never runs), so the test
+        # covers load_caches's unpacking; LoadCachesTest asserts the selector.
+        data = {
+            "r2": {
+                "url": self.r2_value(text, "url"),
+                "publicKey": self.r2_value(text, "publicKey"),
+            },
+            "substituters": [
+                self.resolve(text, entry)
+                for entry in self.list_body(text, "substituters")
+            ],
+            "extraSubstituters": [
+                self.resolve(text, entry)
+                for entry in self.list_body(text, "extraSubstituters")
+            ],
+            "keys": keys,
+        }
+        with mock.patch.object(nc, "run_json", lambda cmd: data):
+            caches = nc.load_caches("/repo")
+        self.assertEqual(caches.keys, keys)
+        self.assertEqual(caches.r2_url, data["r2"]["url"])
+        self.assertEqual(caches.public_key, data["r2"]["publicKey"])
+        self.assertEqual(
+            caches.upstreams,
+            [
+                s
+                for s in data["substituters"] + data["extraSubstituters"]
+                if s != data["r2"]["url"]
+            ],
+        )
+
+    def test_every_substituter_has_exactly_one_sink(self):
+        text = self.caches_nix()
+        workflow = repo_file(self, "../../.github/workflows/build.yml")
+        r2_url = self.r2_value(text, "url")
+        entries = [
+            self.resolve(text, entry)
+            for entry in self.list_body(text, "substituters")
+            + self.list_body(text, "extraSubstituters")
+        ]
+        self.assertTrue(entries)
+        self.assertEqual(len(entries), len(set(entries)))
+
+        pull_names = self.cachix_pull_names(workflow)
+        action_names = self.cachix_action_names(workflow)
+        self.assertEqual(len(set(action_names)), 1, "cachix-action steps disagree")
+        action_name = action_names[0]
+        # load_caches resolves the bare r2.url identifier to its value and drops
+        # that URL, so only the URL entries reach the emitter.
+        upstreams = nc.upstream_substituters(
+            [entry for entry in entries if entry != r2_url], r2_url
+        )
+
+        # The steps the R2 sink belongs to exist, and the emitter is the one
+        # path that adds the rest (build.yml's NIX_CONFIG step).
+        steps = self.substituter_steps(workflow)
+        self.assertTrue(steps)
+        self.assertEqual(workflow.count("nix_cache.py substituter"), len(steps))
+
+        def host_of(entry):
+            # Guarded, so a non-URL entry is a reported failure, never an
+            # IndexError from a bare split.
+            self.assertIn("://", entry, f"{entry!r} is not a URL substituter")
+            return entry.split("://", 1)[1].rstrip("/")
+
+        for entry in entries:
+            host = host_of(entry)
+            label = host.removesuffix(".cachix.org")
+            sinks = []
+            if entry == r2_url:
+                sinks.append("substituter step")
+            if entry in upstreams:
+                sinks.append("extend_nix_config")
+            if host.endswith(".cachix.org"):
+                if label in pull_names:
+                    sinks.append("CACHIX_PULL_NAMES")
+                if label == action_name:
+                    sinks.append("cachix-action name")
+            self.assertEqual(len(sinks), 1, f"{entry!r} has sinks {sinks}")
+
+        # The sinks are complete: no cachix URL in the emitter's list, and the
+        # emitter's list is exactly the entries R2 and Cachix do not own.
+        self.assertEqual(
+            upstreams,
+            [
+                entry
+                for entry in entries
+                if entry != r2_url and not host_of(entry).endswith(".cachix.org")
+            ],
+        )
+        self.assertEqual(len(pull_names), len(set(pull_names)))
+        self.assertNotIn(action_name, pull_names)
 
 
 if __name__ == "__main__":
