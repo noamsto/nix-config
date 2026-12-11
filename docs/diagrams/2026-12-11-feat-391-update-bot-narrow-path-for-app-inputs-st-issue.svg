@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" data-d2-version="v0.9.0" preserveAspectRatio="xMinYMin meet" viewBox="0 0 2300 1038"><svg class="d2-2482999875 d2-svg" width="2300" height="1038" viewBox="-101 -121 2300 1038"><rect x="-101" y="-121" width="2300" height="1038" rx="0" fill="#FFFFFF" class=" fill-N7" stroke-width="0" /><style type="text/css"><![CDATA[
 .d2-2482999875 .text {
-	font-family: "d2-2482999875-font-regular", sans-serif";
+	font-family: "d2-2482999875-font-regular", sans-serif", sans-serif";
 }
 
 .d2-2482999875 .text-bold {
-	font-family: "d2-2482999875-font-bold", sans-serif";
+	font-family: "d2-2482999875-font-bold", sans-serif", sans-serif";
 }
 
 .d2-2482999875 .text-italic {
-	font-family: "d2-2482999875-font-italic", sans-serif";
+	font-family: "d2-2482999875-font-italic", sans-serif", sans-serif";
 }
 ]]></style><style type="text/css"><![CDATA[.shape {
   shape-rendering: geometricPrecision;
