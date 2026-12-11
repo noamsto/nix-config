@@ -6,7 +6,7 @@
   libxcb,
   runtimeShell,
 }: let
-  version = "1.4.0";
+  version = "1.4.1";
   system = stdenv.hostPlatform.system;
 
   # Default (non-JIT) build. Do not edit version or hashes by hand: bump.sh
@@ -14,15 +14,15 @@
   platforms = {
     x86_64-linux = {
       target = "linux-x64";
-      hash = "sha256-cHVmi7H97tw0Lzt6VSmM+tpu2t+/oJiUDrcGySG+rSc=";
+      hash = "sha256-mvyaboMSzjOx+HGqLCTLG1s4bfqKVfwHiaGV2e0mR7M=";
     };
     aarch64-linux = {
       target = "linux-arm64";
-      hash = "sha256-+sRqa1wy8JqbmQbZ62i+utEgfBsKFd4gWYTD61RyPzY=";
+      hash = "sha256-vUTbuKl6ptmfB+wc/e4puvdCebWQVDEEgF7MhPdi9TU=";
     };
     aarch64-darwin = {
       target = "darwin-arm64";
-      hash = "sha256-w0QV/VgmfPuo9o2hQ6fx6jrc5OWxTCqyc2LnxdxwWsc=";
+      hash = "sha256-IfQbJSyR+3Z+8XIJaODSqjz08lK7Npuuu2mOYASvU/c=";
     };
   };
   platform = platforms.${system} or (throw "pi-bolt: unsupported system ${system}");
@@ -32,11 +32,11 @@
   compileAssets = {
     kit = {
       target = "kit-linux-x64";
-      hash = "sha256-WX4NVk1fwgKe8FPxDkWBnJRBRlIVGVk0inXwR16sQlU=";
+      hash = "sha256-caL8nfhwzLrEQzyPkNwv8CnD0uUu1uHuPtgAht7gIoY=";
     };
     runtime = {
       target = "runtime-linux-x64";
-      hash = "sha256-x553yV/4ULC50tOJ0iW6aYcCN+dQBuzCbxu11Ynm/9I=";
+      hash = "sha256-mWxdOlEhYrK1B6viysmZzje+I5qmufSLhYaCiFgiB2Y=";
     };
   };
 in
