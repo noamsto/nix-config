@@ -4,11 +4,10 @@ title: "After: one substituter decision, taken from lib/caches.nix"
 lib: "lib/caches.nix — single source of truth"
 step: "nix_cache.py substituter (id: substituter)" {
   direction: down
-  cachix: "Cachix URLs → CACHIX_PULL_NAMES / cachix `with.name`"
+  cachix: "Cachix URLs are skipped here:\nbuild.yml's CACHIX_PULL_NAMES / with.name\nmust list them (CachesStateTest enforces it)"
   extra: "non-Cachix URLs + all trusted keys\n→ NIX_CONFIG extra-substituters /\nextra-trusted-public-keys"
   assert: "assert against `nix config show`\nmissing_from() names what is absent"
 
-  cachix -> extra
   extra -> assert
 }
 build: "nix-fast-build --skip-cached"

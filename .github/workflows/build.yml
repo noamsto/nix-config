@@ -104,8 +104,9 @@ jobs:
 
       # cachix use rewrites nix.conf's substituters and nix-fast-build ignores the
       # flake's nixConfig, so R2 plus the non-Cachix upstreams go in through
-      # NIX_CONFIG (exported via $GITHUB_ENV to every later step). The step fails
-      # unless Nix really queries each of them.
+      # NIX_CONFIG (exported via $GITHUB_ENV to every later step). The step checks
+      # every substituter and trusted key in the effective config, and fails only
+      # when the sentinel build proves Nix does not really query R2.
       - name: Configure R2 substituter
         id: substituter
         continue-on-error: ${{ inputs.report }}
@@ -233,7 +234,8 @@ jobs:
           skipPush: true
 
       # As in the check job: adds R2 plus the non-Cachix upstreams through
-      # NIX_CONFIG and proves Nix queries each of them.
+      # NIX_CONFIG, checks every substituter and key in the effective config, and
+      # proves Nix really queries R2.
       - name: Configure R2 substituter
         id: substituter
         continue-on-error: ${{ inputs.report }}
@@ -324,7 +326,8 @@ jobs:
           skipPush: true
 
       # As in the check job: adds R2 plus the non-Cachix upstreams through
-      # NIX_CONFIG and proves Nix queries each of them.
+      # NIX_CONFIG, checks every substituter and key in the effective config, and
+      # proves Nix really queries R2.
       - name: Configure R2 substituter
         id: substituter
         continue-on-error: ${{ inputs.report }}

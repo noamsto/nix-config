@@ -929,6 +929,12 @@ class LoadCachesTest(unittest.TestCase):
         apply = seen[0][seen[0].index("--apply") + 1]
         self.assertIn("trustedPublicKeys", apply)
         self.assertIn("extraTrustedPublicKeys", apply)
+        # The union clause is what the selector exists for: without it the
+        # returned JSON has no "keys" and load_caches raises KeyError in every
+        # command that loads the caches.
+        self.assertIn(
+            "keys = c.trustedPublicKeys ++ c.extraTrustedPublicKeys", apply
+        )
 
     def test_keys_and_upstreams_are_returned(self):
         caches, _ = self.run_load()
@@ -973,7 +979,9 @@ class ParseModtimeTest(unittest.TestCase):
         self.assertEqual(got, NOW)
 
 
-CACHES = nc.Caches("https://r2.example", "r2-key:PUB", ["https://up.example"])
+CACHES = nc.Caches(
+    "https://r2.example", "r2-key:PUB", ["https://up.example"], []
+)
 
 
 def proc(returncode=0, stdout=""):
@@ -1014,7 +1022,10 @@ class LookupTest(unittest.TestCase):
         self.assertEqual(self.kind(), "absent")
 
     CACHES2 = nc.Caches(
-        "https://r2.example", "r2-key:PUB", ["https://up1.example", "https://up2.example"]
+        "https://r2.example",
+        "r2-key:PUB",
+        ["https://up1.example", "https://up2.example"],
+        [],
     )
 
     def lookup2(self, outcomes, local=False):
@@ -1349,6 +1360,7 @@ class SubstituterTest(unittest.TestCase):
             "https://r2.example",
             "r2-key:PUB",
             ["https://up.example", "https://cache.nixos.org"],
+            [],
         )
         code, _, err, _ = self.run_substituter(
             caches,
@@ -1365,6 +1377,7 @@ class SubstituterTest(unittest.TestCase):
             "https://r2.example",
             "r2-key:PUB",
             ["https://up.example", "https://cache.nixos.org"],
+            [],
         )
         code, _, _, written = self.run_substituter(
             caches,
@@ -1421,7 +1434,7 @@ class SubstituterTest(unittest.TestCase):
 
     def test_sentinel_never_querying_r2_fails(self):
         # The probe that proves the cache is really reachable stays in place.
-        caches = nc.Caches("https://r2.example", "r2-key:PUB", [])
+        caches = nc.Caches("https://r2.example", "r2-key:PUB", [], [])
         code, _, err, _ = self.run_substituter(
             caches, ["https://r2.example"], ["r2-key:PUB"], sentinel=False
         )
@@ -2150,17 +2163,32 @@ class CachesStateTest(unittest.TestCase):
         return repo_file(self, "../../lib/caches.nix")
 
     def list_body(self, text, attr):
-        """Entries of one list attribute: quoted strings and bare identifiers
-        (r2.url), comments stripped. Token-based, not line-based, so a shape
-        change such as two entries on one line cannot hide one of them."""
+        """Entries of one list attribute as (is_quoted, token) pairs: quoted
+        strings and bare identifiers (r2.url), comments stripped. Token-based,
+        not line-based, so a shape change such as two entries on one line cannot
+        hide one of them. The attribute must be exactly one list literal, so a
+        shape like `trustedPublicKeys = commonKeys ++ [ r2.publicKey ];` fails
+        here instead of yielding a fabricated subset."""
+        # Comments go first: one of them holds a semicolon, which would
+        # otherwise end the attribute body early.
+        text = re.sub(r"#[^\n]*", "", text)
         found = re.search(
-            rf"^\s*{attr} = \[(.*?)^\s*\];", text, flags=re.MULTILINE | re.DOTALL
+            rf"^\s*{attr} =\s*(.*?);", text, flags=re.MULTILINE | re.DOTALL
         )
-        self.assertIsNotNone(found, f"{attr} is not a list literal in caches.nix")
-        body = re.sub(r"#[^\n]*", "", found.group(1))
+        self.assertIsNotNone(found, f"{attr} is not defined in caches.nix")
+        body = found.group(1).strip()
+        literal = re.fullmatch(r"\[(.*)\]", body, flags=re.DOTALL)
+        self.assertIsNotNone(
+            literal, f"{attr} in caches.nix is not a single list literal: {body[:60]!r}"
+        )
+        self.assertEqual(
+            re.sub(r'"[^"]*"|[\w.]+', "", literal.group(1)).strip(),
+            "",
+            f"{attr} in caches.nix holds text the parser cannot read",
+        )
         return [
-            quoted or bare
-            for quoted, bare in re.findall(r'"([^"]*)"|([\w.]+)', body)
+            (quoted != "", quoted or bare)
+            for quoted, bare in re.findall(r'"([^"]*)"|([\w.]+)', literal.group(1))
         ]
 
     def r2_value(self, text, field):
@@ -2168,11 +2196,24 @@ class CachesStateTest(unittest.TestCase):
         self.assertIsNotNone(found, f"r2.{field} is not a string literal in caches.nix")
         return found.group(1)
 
+    # The only bare identifiers a list may hold, and the r2 field each resolves
+    # to. Any other token fails loudly: a shape change that introduces one must
+    # not leave these tests comparing fabricated text.
+    BARE_IDS: ClassVar[dict] = {"r2.url": "url", "r2.publicKey": "publicKey"}
+
     def resolve(self, text, entry):
-        return {
-            "r2.url": self.r2_value(text, "url"),
-            "r2.publicKey": self.r2_value(text, "publicKey"),
-        }.get(entry, entry)
+        """The value of one (is_quoted, token) entry. A quoted string is its own
+        value; a known bare identifier resolves to its r2 field."""
+        is_quoted, token = entry
+        if is_quoted:
+            return token
+        if token in self.BARE_IDS:
+            return self.r2_value(text, self.BARE_IDS[token])
+        self.fail(
+            f"caches.nix has the bare identifier {token!r}, which is neither a "
+            f"quoted string nor one of {sorted(self.BARE_IDS)}; the parser "
+            "cannot tell what value it stands for"
+        )
 
     def cachix_pull_names(self, workflow):
         found = re.search(r"^  CACHIX_PULL_NAMES: (\S+)\s*$", workflow, flags=re.MULTILINE)
@@ -2209,8 +2250,10 @@ class CachesStateTest(unittest.TestCase):
             + self.list_body(text, "extraTrustedPublicKeys")
         ]
         self.assertTrue(keys)
-        # The oracle load_caches cannot run here (no nix), so it is fed exactly
-        # what the parse found: --apply must then return that union, not drop it.
+        # The mock returns the parse verbatim: --apply does not run here, so this
+        # compares load_caches's unpacking (r2, the keys it takes from
+        # data["keys"], upstreams with the R2 URL dropped) against the parse.
+        # The --apply union itself is asserted in LoadCachesTest.
         data = {
             "r2": {
                 "url": self.r2_value(text, "url"),
@@ -2244,9 +2287,11 @@ class CachesStateTest(unittest.TestCase):
         text = self.caches_nix()
         workflow = repo_file(self, "../../.github/workflows/build.yml")
         r2_url = self.r2_value(text, "url")
-        entries = self.list_body(text, "substituters") + self.list_body(
-            text, "extraSubstituters"
-        )
+        entries = [
+            self.resolve(text, entry)
+            for entry in self.list_body(text, "substituters")
+            + self.list_body(text, "extraSubstituters")
+        ]
         self.assertTrue(entries)
         self.assertEqual(len(entries), len(set(entries)))
 
@@ -2257,7 +2302,7 @@ class CachesStateTest(unittest.TestCase):
         # load_caches resolves the bare r2.url identifier to its value and drops
         # that URL, so only the URL entries reach the emitter.
         upstreams = nc.upstream_substituters(
-            [entry for entry in entries if entry != "r2.url"], r2_url
+            [entry for entry in entries if entry != r2_url], r2_url
         )
 
         # The steps the R2 sink belongs to exist, and the emitter is the one
@@ -2266,11 +2311,17 @@ class CachesStateTest(unittest.TestCase):
         self.assertTrue(steps)
         self.assertEqual(workflow.count("nix_cache.py substituter"), len(steps))
 
+        def host_of(entry):
+            # Guarded, so a non-URL entry is a reported failure, never an
+            # IndexError from a bare split.
+            self.assertIn("://", entry, f"{entry!r} is not a URL substituter")
+            return entry.split("://", 1)[1].rstrip("/")
+
         for entry in entries:
-            host = entry.split("://", 1)[1].rstrip("/") if "://" in entry else ""
+            host = host_of(entry)
             label = host.removesuffix(".cachix.org")
             sinks = []
-            if entry == "r2.url":
+            if entry == r2_url:
                 sinks.append("substituter step")
             if entry in upstreams:
                 sinks.append("extend_nix_config")
@@ -2288,7 +2339,7 @@ class CachesStateTest(unittest.TestCase):
             [
                 entry
                 for entry in entries
-                if entry != "r2.url" and not entry.split("://", 1)[1].endswith(".cachix.org")
+                if entry != r2_url and not host_of(entry).endswith(".cachix.org")
             ],
         )
         self.assertEqual(len(pull_names), len(set(pull_names)))

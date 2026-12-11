@@ -58,7 +58,10 @@ class Caches:
     r2_url: str
     public_key: str
     upstreams: list
-    keys: list = dataclasses.field(default_factory=list)
+    # Required, never defaulted: cmd_substituter asserts that every promised
+    # key reached nix, so a Caches built without keys would silently make that
+    # check pass instead of failing.
+    keys: list
 
 
 @dataclasses.dataclass

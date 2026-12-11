@@ -4,7 +4,7 @@ title: "Before: the builder and the pusher read different cache lists"
 builder: "builder — build.yml, check job" {
   direction: down
   cachix: "cachix-action: `cachix use` × 11"
-  conf: "~/.config/nix/nix.conf\nsubstituters = the 11 Cachix caches\n(replaces the installer's set)"
+  conf: "~/.config/nix/nix.conf\nsubstituters = cache.nixos.org + the 11 Cachix caches\n(install.determinate.systems dropped)"
   r2conf: "NIX_CONFIG\nextra-substituters = R2 only"
   nfb: "nix-fast-build --skip-cached\nbuilds by .drv path, flake nixConfig ignored"
   fork: "determinate-nix 3.24/3.25\n+ its gtest suite 35–50 min, every run" {
