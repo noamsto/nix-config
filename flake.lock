@@ -193,11 +193,11 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1796951642,
-        "narHash": "sha256-mcbVh/8PPerm3fOpxdhx8l7YTresjJ/TaAZthNHXo4o=",
+        "lastModified": 1796973022,
+        "narHash": "sha256-bHvTZcizAKmKNYd1xBSe5Dq47cp7hequxnkz5ocqDRw=",
         "owner": "aaddrick",
         "repo": "claude-desktop-debian",
-        "rev": "db50a302ab18ac73fc2bb636a3b8cd7a8cff0b7f",
+        "rev": "6f62231012155de9900f64c59f5a2ecdf8afc6c7",
         "type": "github"
       },
       "original": {
@@ -377,11 +377,11 @@
       },
       "locked": {
         "dir": "pkgs/firefox-addons",
-        "lastModified": 1796875381,
-        "narHash": "sha256-w1g/M0gUSm2nHX/qw7r1YpD3B1zLLyMPtPOgoaQ4b24=",
+        "lastModified": 1796961785,
+        "narHash": "sha256-d7aquyojEJFEDX1B0PjwbhZlKmJeKLWUIorGU0WNCR0=",
         "owner": "rycee",
         "repo": "nur-expressions",
-        "rev": "f028aeaeaf6772febd56bd94579021c5f05aff85",
+        "rev": "af09d3713783c244a094baf73a998729b3f03af4",
         "type": "gitlab"
       },
       "original": {
@@ -1279,11 +1279,11 @@
         "uv2nix": "uv2nix"
       },
       "locked": {
-        "lastModified": 1796959021,
-        "narHash": "sha256-CJJ+8bUr5eE6i7E3oW+waZ8KsbStf74GbJRTg4JhMws=",
+        "lastModified": 1796971641,
+        "narHash": "sha256-A+p2dXAy2Vv+yfQIEUr1W5CaYrINexkBpUT5oBFYYEs=",
         "owner": "NousResearch",
         "repo": "hermes-agent",
-        "rev": "fb54707aad515f0475c5fac16ab5cbb727c6a8e4",
+        "rev": "7e0c21cc20e6498b69ad5e9b7efd98c895cd4b20",
         "type": "github"
       },
       "original": {
@@ -1415,11 +1415,11 @@
         "nixpkgs-go": "nixpkgs-go"
       },
       "locked": {
-        "lastModified": 1796934449,
-        "narHash": "sha256-ICAJI6dL3/BGzyuKwA66QhhUe52OJWR+rLxR7jI3Zg4=",
+        "lastModified": 1796975770,
+        "narHash": "sha256-J5FzH+ZsXBpz3Py9TMCaEqSw0mE3ZnHi5MUeCTL3B9I=",
         "owner": "noamsto",
         "repo": "houston",
-        "rev": "c981230627872065c54af25aff5382aea07e627b",
+        "rev": "5b66fd5f1a1f033ced1dc3c1e4a04659d038f458",
         "type": "github"
       },
       "original": {
@@ -1556,11 +1556,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796904642,
-        "narHash": "sha256-cKMFZpIJ3UK657SWyHE9N01ij+OZOz1z2nc7xyPOj+s=",
+        "lastModified": 1796965750,
+        "narHash": "sha256-0etfuHyln2UP9exnhZTN5XPKlvGmiScZfss6zsb22ow=",
         "owner": "natsukium",
         "repo": "mcp-servers-nix",
-        "rev": "2fa3b879cdd0530c4ef63db171d577d918895461",
+        "rev": "120a121ace4620c4650d3d4fb6dde67af75b56ef",
         "type": "github"
       },
       "original": {
