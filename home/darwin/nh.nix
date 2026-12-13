@@ -27,7 +27,12 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
             return
         end
 
+        # The tmux server outlives kitty, so an inherited KITTY_LISTEN_ON can
+        # name a socket from a kitty that has since restarted.
         set -l socket $KITTY_LISTEN_ON
+        if not test -S (string replace -r '^unix:' "" -- "$socket")
+            set socket
+        end
         if test -z "$socket"
             for s in (command ls -t /tmp/kitty-* 2>/dev/null)
                 if test -S $s; and test -O $s
