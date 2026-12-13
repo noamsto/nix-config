@@ -2917,17 +2917,17 @@
     "tmux-upstream_2": {
       "flake": false,
       "locked": {
-        "lastModified": 1795154654,
-        "narHash": "sha256-IYH3Y+mcaTPv8qAjUnccFpMa6dbmanL/iazA6Kqq/go=",
+        "lastModified": 1796222938,
+        "narHash": "sha256-GnKR9iKwl1uNWyzSRB1yDf6wN5iIB90Qb288NWdUHPI=",
         "owner": "noamsto",
         "repo": "tmux",
-        "rev": "4bd3b34aba3eee096b7dc1adccd0ebbba00f1673",
+        "rev": "f5cfa5be708984a051cbbd03f53aa4036eb7436e",
         "type": "github"
       },
       "original": {
         "owner": "noamsto",
         "repo": "tmux",
-        "rev": "4bd3b34aba3eee096b7dc1adccd0ebbba00f1673",
+        "rev": "f5cfa5be708984a051cbbd03f53aa4036eb7436e",
         "type": "github"
       }
     },
