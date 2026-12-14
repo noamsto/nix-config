@@ -355,11 +355,11 @@
         "treefmt-nix": "treefmt-nix"
       },
       "locked": {
-        "lastModified": 1797257624,
-        "narHash": "sha256-2tiClUAQwTR+phJ9E4yrM3y0Kf8hx7R2olhS4u7AGAE=",
+        "lastModified": 1797261569,
+        "narHash": "sha256-qb9sjVqHuuMcGuxYmu9wimBhGyg0dCJxqflQYhTwlpA=",
         "owner": "noamsto",
         "repo": "dispatcher",
-        "rev": "c8f7405d36e11487335470cd7a58dcd4ff5f9ec1",
+        "rev": "5086c31270f79e60c7c13de84a8a39a2c05a97fb",
         "type": "github"
       },
       "original": {
@@ -1279,11 +1279,11 @@
         "uv2nix": "uv2nix"
       },
       "locked": {
-        "lastModified": 1797252171,
-        "narHash": "sha256-qx5QkKRLtETGDOv0ObrawtTd9IjqlHBwsT72PKLbe4M=",
+        "lastModified": 1797260675,
+        "narHash": "sha256-YoiN3sXE3Nv0BmY8Gkt9ZqBgIVp5Uwyj28s1g3OZa7A=",
         "owner": "NousResearch",
         "repo": "hermes-agent",
-        "rev": "f53fea45ee6e5a74cd44d80b1ee448a0a74877dd",
+        "rev": "2e63d5f963722790b3531d1160a843eeac4901a0",
         "type": "github"
       },
       "original": {
@@ -1415,11 +1415,11 @@
         "nixpkgs-go": "nixpkgs-go"
       },
       "locked": {
-        "lastModified": 1797250955,
-        "narHash": "sha256-/l2/0RBXpCVV+KZMjbs0T67TgDRy64i8DU8E0EjtoeU=",
+        "lastModified": 1797257163,
+        "narHash": "sha256-L37ADhqo3wTZwII2cahxaBZXivOvlikjLBTRhS/NJvU=",
         "owner": "noamsto",
         "repo": "houston",
-        "rev": "bc5e066a6ae7b20972d04e77631ed0a9caa6d244",
+        "rev": "d032f8ed1d27f8210f9cb7ba6e1ff5e263d3cbff",
         "type": "github"
       },
       "original": {
@@ -1434,11 +1434,11 @@
         "nixpkgs": "nixpkgs_7"
       },
       "locked": {
-        "lastModified": 1797251272,
-        "narHash": "sha256-ihBww29maUyMm6vbkpOa7UAROdzdfQHXY3lzxDmqp28=",
+        "lastModified": 1797260766,
+        "narHash": "sha256-mYcVGw2E3SktsQzKmEHPX36T+SBdH+uwdsQfebs8pYs=",
         "owner": "numtide",
         "repo": "iets",
-        "rev": "7a85a46559c4dd34ec96ad31b4764af0c761e296",
+        "rev": "143ec82b7fefc1193f1c4932176b1570edd6c2f2",
         "type": "github"
       },
       "original": {
@@ -1598,11 +1598,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797128794,
-        "narHash": "sha256-amLPYDVKrfowdE02xQ+YUFSn2QRn4NUXAwZWQIaOyL4=",
+        "lastModified": 1797252359,
+        "narHash": "sha256-22TZjBtGy9roGhrz1kd/8Q8opk70P/y2jgX/uFmaJ30=",
         "owner": "nix-darwin",
         "repo": "nix-darwin",
-        "rev": "0f13334274c6c670d300fbe7d1fef7d806e43465",
+        "rev": "d49c4bc6b6e59b49a0096e8b3c53346c9d9af18a",
         "type": "github"
       },
       "original": {
@@ -2388,11 +2388,11 @@
     },
     "nixpkgs_7": {
       "locked": {
-        "lastModified": 1796087880,
-        "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
+        "lastModified": 1796541329,
+        "narHash": "sha256-MUOpxIfAgUwK21CCfOOVW5fUuVQZp0NF0aIqd5iCPYA=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
+        "rev": "f13cc2263db2091fb4650f8029eb334455cbde33",
         "type": "github"
       },
       "original": {
@@ -2439,11 +2439,11 @@
         "nixpkgs": "nixpkgs_12"
       },
       "locked": {
-        "lastModified": 1797248769,
-        "narHash": "sha256-VOE7TM1LVsnM85iXPA9lpzvesOmuboHinIRg7Z5JDgM=",
+        "lastModified": 1797257335,
+        "narHash": "sha256-1Osaq+yF35yA671/SF37JNG2DXWeAKyj2Gpc/7yesyc=",
         "owner": "noctalia-dev",
         "repo": "noctalia",
-        "rev": "1382918e34d21b41b32b521666b40a0d8fdd41b9",
+        "rev": "102ad37c506cfa11607b041bb1f32e9c1cac1b36",
         "type": "github"
       },
       "original": {
@@ -2857,11 +2857,11 @@
         "tmux-upstream": "tmux-upstream_2"
       },
       "locked": {
-        "lastModified": 1797247862,
-        "narHash": "sha256-GfILmd38qjl5U9vvtNayWoTc4L+v9Qj42Gyx8VVTsS4=",
+        "lastModified": 1797257419,
+        "narHash": "sha256-bjuCULkq1KT5q/jPCg4BPvCGt9ZnuSYL6Pan51+5NG0=",
         "owner": "noamsto",
         "repo": "tmux-og",
-        "rev": "4b9511650f4bdefe20268d206c7eaad22cd99780",
+        "rev": "468f97ced6e9ce05ab0f7158f7191d94a8050ea6",
         "type": "github"
       },
       "original": {
@@ -3246,11 +3246,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797187060,
-        "narHash": "sha256-J206i1stcCqKqAX0NIwwlXIXTk43I4SfN6ua3Ytmj80=",
+        "lastModified": 1797258465,
+        "narHash": "sha256-DRM0/6HMCbsi6NFXG4H1LR80zu0uFYlJVXr+mjLEL04=",
         "owner": "grapedjuice",
         "repo": "ytm-rs",
-        "rev": "8dca0baac876a0aa43dcf54b968dc3b9988c410e",
+        "rev": "ec8a499aa814bb194d0211950baae730160cd815",
         "type": "github"
       },
       "original": {
