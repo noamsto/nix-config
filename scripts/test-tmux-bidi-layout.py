@@ -4,16 +4,21 @@
 Runs the given tmux under a pty that stands in for kitty-bidi (TERM=xterm-kitty,
 KITTY_BIDI=1, answers the BDSM query `CSI 8 $ p`), shows one pane, and reads
 everything tmux writes to the terminal. A line is laid out once when tmux keeps
-the terminal in explicit mode (`CSI 8 l`, no later `CSI 8 h`), sends the row in
-visual order and never in logical order, and sends no isolate control
+the terminal in explicit mode (`CSI 8 l`, no `CSI 8 h` after it), sends the row
+in visual order and never in logical order, and sends no isolate control
 (U+2066..U+2069): the kitty fork lays out isolate regions itself even in explicit
 mode, which would reorder the row a second time.
 
-Every stream is truncated at the first `CSI ? 1 l`, the detach sequence, before
-any mode check: detaching legitimately restores implicit mode on the terminal
-(`CSI 8 h`) and is not a live switch of a pane's layout. The pane row may be
-written more than once (initial draw plus a redraw), so the row is asserted
-"in visual order at least once and never in logical order", not exactly once.
+The stream is cut at the exact point where the harness asks the client to detach
+(`C-x d`): everything before the cut is the live stream and is what the mode and
+row checks read, and everything after it is only searched for the detach
+sequence (`CSI ? 1049 l` or `CSI ? 1 l`) so the run can prove the client really
+detached. Detaching legitimately restores implicit mode on the terminal
+(`CSI 8 h`) and is not a live switch of a pane's layout, so it must not reach the
+mode checks; and `CSI ? 1 l` is also plain rmkx, so a bare occurrence anywhere
+in the stream is not a detach. The pane row may be written more than once
+(initial draw plus a redraw), so the row is asserted "in visual order at least
+once and never in logical order", not exactly once.
 
 Cases (`--case`, repeatable):
 
@@ -25,12 +30,16 @@ Cases (`--case`, repeatable):
   config  the production config, not a literal: one pane running
           `<fish>/bin/fish --no-config -C 'source <fish-init>' -i`, with the pane
           PATH prefixed by the tmux under test (the pre-fix prompt-mark
-          predicate shells out to `tmux show-environment`) and starship, and
+          predicate shells out to `tmux show-environment`), the fish and
+          starship package `bin` dirs (the evaluated starship config runs a
+          `fish` shell for one custom module), and
           STARSHIP_CONFIG=<starship.toml>. The harness waits for the rendered
           prompt (anchored on the prompt glyph U+F023A, quiet-period fallback),
           types the Hebrew text and never presses Enter: the preexec PDI lands
           at column 0, where tmux drops it, so an Enter-based assertion would
-          prove nothing.
+          prove nothing. The glyph is a hard precondition here: a fixture that
+          renders no prompt (starship missing, fish init not sourced) FAILS
+          instead of passing on the typed row alone.
 
 `--expect` states what the run should find: `clean` (default) requires no
 isolate control to reach the terminal, `isolates` inverts that check, so a
@@ -62,6 +71,7 @@ import os
 import pty
 import re
 import select
+import shlex
 import shutil
 import signal
 import struct
@@ -70,6 +80,7 @@ import sys
 import tempfile
 import termios
 import time
+from dataclasses import dataclass
 
 LOGICAL = "אני רואה טקסט הפוך"
 VISUAL = LOGICAL[::-1]
@@ -79,6 +90,9 @@ ISOLATES = re.compile("[\u2066-\u2069]")
 GLYPH = "\U000f023a"
 GLYPH_BYTES = GLYPH.encode()
 SOCKET = "bidi-capture"
+# The detach sequence the client sends when it leaves: the alternate screen it
+# restored (`CSI ? 1049 l`) and/or the keypad reset (`CSI ? 1 l`).
+DETACH = re.compile(r"\x1b\[\?(?:1049|1)l")
 
 SYNTHETIC = {
     # synthetic: what the pre-fix shell emitted, mode send then prompt marks.
@@ -86,6 +100,16 @@ SYNTHETIC = {
     # synthetic: the mode send and the glyph only.
     "new": "\033[8h\033[?2501h" + GLYPH + LOGICAL,
 }
+
+
+@dataclass
+class Capture:
+    """One pty run: every byte, where the live stream ends, and the glyph."""
+
+    stream: bytes
+    # Byte offset of the detach request: `stream[:cut]` is the live stream.
+    cut: int
+    glyph_rendered: bool
 
 
 def write_text(path, text, mode=0o644):
@@ -98,31 +122,34 @@ def literal_pane(scratch, payload):
     """A pane that prints the payload bytes and then idles."""
     payload_file = os.path.join(scratch, "payload")
     write_text(payload_file, payload)
-    return f"cat '{payload_file}'; sleep 30"
+    return f"cat {shlex.quote(payload_file)}; sleep 30"
 
 
 def config_pane(scratch, args):
     """A pane running the production fish init, with the config's prompt."""
     wrapper = os.path.join(scratch, "pane.sh")
+    fish = shlex.quote(os.path.join(args.fish, "bin", "fish"))
+    # The `-C` argument is one shell word, and the fish init one fish word.
+    init = shlex.quote(f"source {shlex.quote(args.fish_init)}")
     write_text(
         wrapper,
-        "#!/bin/sh\n"
-        f"exec '{args.fish}/bin/fish' --no-config -C 'source {args.fish_init}' -i\n",
+        f"#!/bin/sh\nexec {fish} --no-config -C {init} -i\n",
         0o755,
     )
-    return wrapper
+    return shlex.quote(wrapper)
 
 
 def capture(tmux, pane_command, scratch, args, typing):
-    """Run one pane under a kitty-bidi pty and return every byte tmux wrote."""
+    """Run one pane under a kitty-bidi pty and return a `Capture`."""
     conf = os.path.join(scratch, "tmux.conf")
     write_text(
         conf,
         # First, so a later conf error cannot leave the default status line (and
-        # its hostname) on the screen. `update-environment` is the config's own
-        # way of getting KITTY_BIDI into the session env on attach, which the
-        # pre-fix prompt-mark predicate reads with `tmux show-environment`;
-        # `set-environment -g` also hands it to the pane.
+        # its hostname) on the screen. This scratch conf keeps
+        # `update-environment` because the PRE-FIX prompt-mark predicate read
+        # `tmux show-environment KITTY_BIDI`, and the pre-fix case is what the
+        # `--expect isolates` red run reproduces. Production no longer sets it;
+        # `set-environment -g` alone hands KITTY_BIDI to the pane.
         "set -g status off\n"
         "set -ga update-environment KITTY_BIDI\n"
         "set-environment -g KITTY_BIDI 1\n",
@@ -151,6 +178,7 @@ def capture(tmux, pane_command, scratch, args, typing):
             PATH=os.pathsep.join(
                 [
                     os.path.dirname(tmux),
+                    os.path.join(args.fish, "bin"),
                     os.path.join(args.starship, "bin"),
                     env.get("PATH", ""),
                 ]
@@ -178,6 +206,7 @@ def capture(tmux, pane_command, scratch, args, typing):
 
     stream = bytearray()
     replies = [0]
+    cut = len(stream)
 
     def send(data):
         """Write to the client's pty; ignore it if the client already exited."""
@@ -207,20 +236,26 @@ def capture(tmux, pane_command, scratch, args, typing):
             # still gets a reply and a stale one never does.
             seen = bytes(stream).count(b"\033[8$p")
             if args.bdsm_reply is not None and seen > replies[0]:
-                send(f"\033[8;{args.bdsm_reply}$y".encode())
+                # One reply per newly counted query: two queries in one read
+                # must not share a single answer.
+                for _ in range(seen - replies[0]):
+                    send(f"\033[8;{args.bdsm_reply}$y".encode())
                 replies[0] = seen
         return True
 
     try:
         if typing:
             # Wait for the rendered prompt, anchored on the glyph; fall back to a
-            # quiet period if starship never draws it.
+            # quiet period if starship never draws it. Whether it did render is
+            # reported, not assumed: `check` makes it a hard precondition.
             deadline = time.monotonic() + args.prompt_timeout
             while time.monotonic() < deadline and GLYPH_BYTES not in bytes(stream):
                 pump(min(time.monotonic() + 0.25, deadline), quiet=0.25)
             pump(min(time.monotonic() + 1.0, deadline), quiet=0.4)
             send(LOGICAL.encode())
         pump(time.monotonic() + args.seconds, quiet=0.5)
+        # The live stream ends here; everything after is the detach handshake.
+        cut = len(stream)
         # Detach the client so the stream carries its real detach sequence; the
         # analysis cuts there before any mode check.
         send(b"\x02d")
@@ -232,16 +267,20 @@ def capture(tmux, pane_command, scratch, args, typing):
             pass
         os.waitpid(pid, 0)
         os.close(fd)
-    return bytes(stream)
+    return Capture(
+        stream=bytes(stream),
+        cut=cut,
+        glyph_rendered=GLYPH_BYTES in stream[:cut],
+    )
 
 
-def analyse(stream):
-    """Decode the stream, cut it at the detach, and pull out what it carried."""
-    text = stream.decode("utf-8", "replace")
-    detach = text.find("\x1b[?1l")
-    live = text if detach < 0 else text[:detach]
+def analyse(result):
+    """Decode the live stream, check the detach, and pull out what it carried."""
+    live = result.stream[: result.cut].decode("utf-8", "replace")
+    tail = result.stream[result.cut :].decode("utf-8", "replace")
     return {
-        "detached": detach >= 0,
+        "detached": DETACH.search(tail) is not None,
+        "glyph_rendered": result.glyph_rendered,
         "modes": re.findall(r"\x1b\[8[hl]|\x1b\[8\$p|\x1b\[\?2501[hl]", live),
         # Hebrew and the spaces between Hebrew letters, as the row reaches the
         # screen.
@@ -252,20 +291,36 @@ def analyse(stream):
     }
 
 
-def check(name, seen, expect):
+def check(name, seen, expect, requires_glyph=False):
     print(f"== {name}")
     print(
         "  mode sequences:",
         " ".join(repr(s) for s in seen["modes"]) or "none",
-        "(cut at detach)" if seen["detached"] else "(no detach in stream)",
+        "(live stream, before the detach request)",
     )
+    print(
+        "  detach:        ",
+        "seen after the detach request" if seen["detached"] else "never seen",
+    )
+    if requires_glyph:
+        print(
+            "  prompt glyph:  ",
+            "U+F023A rendered" if seen["glyph_rendered"] else "U+F023A never rendered",
+        )
     print("  hebrew rows:   ", seen["rows"])
     print("  isolates:      ", " ".join(seen["isolates"]) or "none")
     failures = []
+    if not seen["detached"]:
+        failures.append("the client never detached: the stream is not truncated")
     if "\x1b[8l" not in seen["modes"]:
         failures.append("terminal never got CSI 8 l")
-    elif "\x1b[8h" in seen["modes"]:
+    elif "\x1b[8h" in seen["modes"][seen["modes"].index("\x1b[8l") :]:
         failures.append("CSI 8 h after CSI 8 l")
+    if requires_glyph and not seen["glyph_rendered"]:
+        failures.append(
+            "the production prompt never rendered (no U+F023A): "
+            "the config fixture did not run"
+        )
     if VISUAL not in seen["rows"]:
         failures.append(f"the row never arrives in visual order {VISUAL!r}")
     if LOGICAL in seen["rows"]:
@@ -335,16 +390,22 @@ def main():
                 pane = config_pane(scratch, args)
             else:
                 pane = literal_pane(scratch, SYNTHETIC[name])
-            stream = capture(args.tmux, pane, scratch, args, typing=name == "config")
+            captured = capture(args.tmux, pane, scratch, args, typing=name == "config")
             ok &= check(
                 f"{name} (DECRPM {args.bdsm_reply or 'silent'}, expect {args.expect})",
-                analyse(stream),
+                analyse(captured),
                 args.expect,
+                requires_glyph=name == "config",
             )
         finally:
+            # Same TMUX* filter as `capture`: only the private server can be hit.
+            cleanup_env = {
+                k: v for k, v in os.environ.items() if not k.startswith("TMUX")
+            }
+            cleanup_env["TMUX_TMPDIR"] = scratch
             subprocess.run(
                 [args.tmux, "-L", SOCKET, "kill-server"],
-                env={**os.environ, "TMUX_TMPDIR": scratch},
+                env=cleanup_env,
                 stderr=subprocess.DEVNULL,
                 check=False,
             )
