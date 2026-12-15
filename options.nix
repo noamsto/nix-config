@@ -269,12 +269,12 @@
         kittyBidi.enable = lib.mkOption {
           type = lib.types.bool;
           default = false;
-          description = "Use the noamsto/kitty gpu fork (bidi support) as the system `kitty` instead of stock kitty, with `KITTY_BIDI=1` set. Linux hosts with a desktop, and darwin, where the host installs the fork's kitty.app itself; ignored elsewhere.";
+          description = "Use the noamsto/kitty gpu fork (bidi support) as the system `kitty` instead of stock kitty, with `KITTY_BIDI=1` set. Linux hosts with a desktop, and darwin, where the host installs the fork's kitty.app itself; ignored elsewhere. Kitty lays out only the shells that run outside tmux; inside tmux the panes are laid out by tmux.";
         };
         bidiShell.enable = lib.mkOption {
           type = lib.types.bool;
           default = false;
-          description = "Make fish send the terminal bidi mode (`CSI 8 h`, `CSI ? 2501 h`) on every prompt inside tmux, so a kitty-bidi client attached on another machine (tmux-og's remote mirror) tracks it per pane. Installs nothing and adds no prompt marks; needs no desktop. Implied by `kittyBidi.enable` wherever that applies.";
+          description = "Make fish send the terminal bidi mode (`CSI 8 h`, `CSI ? 2501 h`) on every prompt inside tmux, so that tmux lays that pane out itself (tmux-og's FriBidi layout, pane option `bidi-layout app`) while keeping the terminal in bidi explicit mode. That per-prompt send is also the pane's BDSM signal, which tmux-og's remote bridge replays onto a mirror pane, so the local tmux lays the mirror out. Installs nothing, adds no prompt marks, needs no desktop. Accepted trade-off: inside tmux a Hebrew-first prompt line is no longer its own RTL isolate. Implied by `kittyBidi.enable` wherever that applies.";
         };
         remoteHosts = lib.mkOption {
           type = lib.types.listOf lib.types.str;
