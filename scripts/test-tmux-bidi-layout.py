@@ -37,9 +37,8 @@ Cases (`--case`, repeatable):
           prompt (anchored on the prompt glyph U+F023A, quiet-period fallback),
           types the Hebrew text and never presses Enter: the preexec PDI lands
           at column 0, where tmux drops it, so an Enter-based assertion would
-          prove nothing. The glyph is a hard precondition here: a fixture that
-          renders no prompt (starship missing, fish init not sourced) FAILS
-          instead of passing on the typed row alone.
+          prove nothing. The glyph is a hard precondition: a fixture that
+          renders no prompt FAILS rather than passing on the typed row alone.
 
 `--expect` states what the run should find: `clean` (default) requires no
 isolate control to reach the terminal, `isolates` inverts that check, so a
@@ -145,11 +144,9 @@ def capture(tmux, pane_command, scratch, args, typing):
     write_text(
         conf,
         # First, so a later conf error cannot leave the default status line (and
-        # its hostname) on the screen. This scratch conf is kept as a copy of the
-        # PRE-FIX tmux.conf, the conf the `--expect isolates` red run reproduces;
-        # production no longer sets `update-environment` (dropped in the same
-        # change). The value also reaches the pane from the client env
-        # (`KITTY_BIDI=1`) and from `set-environment -g` below.
+        # its hostname) on the screen. `update-environment` is a copy of the
+        # pre-fix tmux.conf the `--expect isolates` red run reproduces; production
+        # no longer sets it.
         "set -g status off\n"
         "set -ga update-environment KITTY_BIDI\n"
         "set-environment -g KITTY_BIDI 1\n",
