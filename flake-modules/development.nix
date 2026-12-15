@@ -47,6 +47,20 @@
           inherit (inputs) dispatcher;
         };
 
+        # Pi-Bolt uses dispatcher's compiled-in extensions only when dispatch's
+        # `-e $PI_DIR/extensions/...` path equals the compiled one; on a drift
+        # workers silently load them interpreted, so a mismatch fails here.
+        pi-dispatcher-compiled-path = let
+          piDir = lib.removeSuffix "/extensions/subagent/index.ts" config.packages.pi-bolt-compiled.compiledExtensionPaths.dispatcher-subagent;
+        in
+          pkgs.runCommand "pi-dispatcher-compiled-path" {} ''
+            if ! grep -qF '_resolve_dir PI_DIR DISPATCHER_PI_DIR "${piDir}"' ${inputs'.dispatcher.packages.dispatch}/bin/dispatch; then
+              echo "dispatch's PI_DIR is not ${piDir}, the path pi-bolt-compiled compiles dispatcher's extensions from" >&2
+              exit 1
+            fi
+            touch $out
+          '';
+
         # Direct bats regression suite for the pi openrouter auth.json upsert script.
         pi-openrouter-auth = import ../home/ai/pi/openrouter-auth-check.nix {inherit pkgs;};
 
