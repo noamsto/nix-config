@@ -76,24 +76,27 @@ in {
         type = lib.types.bool;
         default = false;
         internal = true;
-        description = "Whether the starship prompt carries the kitty-bidi marks.";
+        description = "Whether the starship prompt carries the kitty-bidi marks outside tmux; inside tmux tmux lays the pane out itself and the prompt carries no isolate control.";
       };
     }
   ];
 
   terminal.kittyBidi.prompt = kittyBidi;
 
-  # The kitty wrapper from the fork sets KITTY_BIDI (on darwin, where the app is
-  # launched without that wrapper, kitty.conf's `env` does), so the sequences only
-  # go to the fork; stock kitty and other terminals never receive them.
+  # Every line is laid out once. Inside tmux tmux lays the pane out: when the
+  # pane's app sets BDSM (the per-prompt `CSI 8 h`/`CSI ? 2501 h` send below)
+  # tmux lays that pane out with FriBidi (pane option `bidi-layout app`) and
+  # keeps the terminal in bidi explicit mode (`CSI 8 l`). So no isolate control
+  # goes into a tmux pane at all: the kitty fork reorders isolate regions itself
+  # even in explicit mode, so a region that reached such a client would be laid
+  # out a second time. Outside tmux kitty is the only layout, so the mode send
+  # and the prompt marks are kittyBidi-only.
   #
-  # Inside tmux the mode goes to the pane unconditionally (`bidiShell`: on for
-  # `bidiShell.enable` or kittyBidi): the fork tracks the mode per pane and
-  # emits isolates only to clients with the bidi feature, so a pane mirrored
-  # onto another host's tmux still sets its mode. The outside-tmux send, prompt
-  # marks, `update-environment` and the `-T bidi` wrapper are kittyBidi-only;
-  # KITTY_BIDI is copied into the session env on attach and is read only by the
-  # prompt-mark predicate.
+  # The fork sets KITTY_BIDI (the wrapper on Linux, kitty.conf's `env` on
+  # darwin), so stock kitty and other terminals never receive those sequences.
+  # Inside tmux the mode send is unconditional (`bidiShell`: on for
+  # `bidiShell.enable` or kittyBidi), so a pane mirrored onto another host's
+  # tmux still sets its mode.
   #
   # kitty-bidi reports the same TERM as stock kitty, so a terminal-features
   # entry cannot tell them apart. `-T bidi` is per client, and wrapping the
@@ -113,18 +116,15 @@ in {
       '')
       (lib.mkIf kittyBidi ''
         # starship reads these through env_var and renders nothing when unset.
-        # Re-evaluated every prompt. Inside tmux they follow the session env's
-        # KITTY_BIDI (the attached client), so a client reattaching from a
-        # non-bidi terminal erases them; the mode sends above are unconditional.
+        # Re-evaluated every prompt, outside tmux only: inside tmux tmux lays the
+        # pane out itself and an isolate control would be laid out a second time.
         function __kitty_bidi_prompt_marks --on-event fish_prompt
-          if set -q TMUX
-            tmux show-environment KITTY_BIDI 2>/dev/null | string match -q 'KITTY_BIDI=*'
+          if set -q KITTY_BIDI; and not set -q TMUX
+            set -gx KITTY_BIDI_LRM \u200e
+            set -gx KITTY_BIDI_FSI \u2068
           else
-            set -q KITTY_BIDI
+            set -e KITTY_BIDI_LRM KITTY_BIDI_FSI
           end
-          and set -gx KITTY_BIDI_LRM \u200e
-          and set -gx KITTY_BIDI_FSI \u2068
-          or set -e KITTY_BIDI_LRM KITTY_BIDI_FSI
         end
 
         # The PDI closes the prompt's open FSI before the command's output.
@@ -139,9 +139,6 @@ in {
     ];
 
     tmux-og = {
-      extraConfig = lib.mkIf kittyBidi ''
-        set -ga update-environment KITTY_BIDI
-      '';
       tmuxPackage = lib.mkIf kittyBidi bidiTmux;
     };
   };
