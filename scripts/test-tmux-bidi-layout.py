@@ -10,7 +10,7 @@ in visual order and never in logical order, and sends no isolate control
 mode, which would reorder the row a second time.
 
 The stream is cut at the exact point where the harness asks the client to detach
-(`C-x d`): everything before the cut is the live stream and is what the mode and
+(`C-b d`): everything before the cut is the live stream and is what the mode and
 row checks read, and everything after it is only searched for the detach
 sequence (`CSI ? 1049 l` or `CSI ? 1 l`) so the run can prove the client really
 detached. Detaching legitimately restores implicit mode on the terminal
@@ -145,11 +145,11 @@ def capture(tmux, pane_command, scratch, args, typing):
     write_text(
         conf,
         # First, so a later conf error cannot leave the default status line (and
-        # its hostname) on the screen. This scratch conf keeps
-        # `update-environment` because the PRE-FIX prompt-mark predicate read
-        # `tmux show-environment KITTY_BIDI`, and the pre-fix case is what the
-        # `--expect isolates` red run reproduces. Production no longer sets it;
-        # `set-environment -g` alone hands KITTY_BIDI to the pane.
+        # its hostname) on the screen. This scratch conf is kept as a copy of the
+        # PRE-FIX tmux.conf, the conf the `--expect isolates` red run reproduces;
+        # production no longer sets `update-environment` (dropped in the same
+        # change). The value also reaches the pane from the client env
+        # (`KITTY_BIDI=1`) and from `set-environment -g` below.
         "set -g status off\n"
         "set -ga update-environment KITTY_BIDI\n"
         "set-environment -g KITTY_BIDI 1\n",
@@ -257,7 +257,7 @@ def capture(tmux, pane_command, scratch, args, typing):
         # The live stream ends here; everything after is the detach handshake.
         cut = len(stream)
         # Detach the client so the stream carries its real detach sequence; the
-        # analysis cuts there before any mode check.
+        # analysis window ends at this request point, before any mode check.
         send(b"\x02d")
         pump(time.monotonic() + 3.0, quiet=0.3)
     finally:
@@ -311,7 +311,9 @@ def check(name, seen, expect, requires_glyph=False):
     print("  isolates:      ", " ".join(seen["isolates"]) or "none")
     failures = []
     if not seen["detached"]:
-        failures.append("the client never detached: the stream is not truncated")
+        failures.append(
+            "the client never detached (no CSI ? 1049 l / CSI ? 1 l after C-b d)"
+        )
     if "\x1b[8l" not in seen["modes"]:
         failures.append("terminal never got CSI 8 l")
     elif "\x1b[8h" in seen["modes"][seen["modes"].index("\x1b[8l") :]:
