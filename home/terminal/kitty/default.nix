@@ -83,14 +83,12 @@ in {
 
   terminal.kittyBidi.prompt = kittyBidi;
 
-  # Every line is laid out once. Inside tmux tmux lays the pane out: when the
-  # pane's app sets BDSM (the per-prompt `CSI 8 h`/`CSI ? 2501 h` send below)
-  # tmux lays that pane out with FriBidi (pane option `bidi-layout app`) and
-  # keeps the terminal in bidi explicit mode (`CSI 8 l`). So no isolate control
-  # goes into a tmux pane at all: the kitty fork reorders isolate regions itself
-  # even in explicit mode, so a region that reached such a client would be laid
-  # out a second time. Outside tmux kitty is the only layout, so the mode send
-  # and the prompt marks are kittyBidi-only.
+  # Every line is laid out once, by tmux: tmux lays out every pane with FriBidi
+  # (`bidi-layout on`), the terminal stays in bidi explicit mode, and kitty draws
+  # cells left to right (`force_ltr`), so nothing reshapes a run a second time.
+  # The per-prompt BDSM send below still sets the pane's paragraph direction and
+  # auto-detect flags. Outside tmux kitty is the only layout, so the mode send and
+  # the prompt marks are kittyBidi-only.
   #
   # The fork sets KITTY_BIDI (the wrapper on Linux, kitty.conf's `env` on
   # darwin), so stock kitty and other terminals never receive those sequences.
@@ -140,6 +138,7 @@ in {
 
     tmux-og = {
       tmuxPackage = lib.mkIf kittyBidi bidiTmux;
+      extraConfig = "set -g bidi-layout on";
     };
   };
 
@@ -162,6 +161,8 @@ in {
       include ${config.xdg.configHome}/kitty/themes/${palette.dark.name}.conf
     '';
     settings = {
+      # tmux lays every pane out in visual order; kitty's default RTL shaping would reverse each word's letters a second time.
+      force_ltr = true;
       env = lib.mkIf (kittyBidi && pkgs.stdenv.hostPlatform.isDarwin) "KITTY_BIDI=1";
       background_opacity = "0.92";
       dynamic_background_opacity = true;
