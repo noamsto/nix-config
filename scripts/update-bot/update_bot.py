@@ -91,7 +91,7 @@ def cmd_select(args) -> None:
     elif narrow:
         print(
             f"::notice::on-demand: {result['source']} announced {result['rev']}; "
-            f"moving {result['input']}"
+            f"checking {result['input']} for its newest CI-green commit"
         )
 
 
@@ -150,6 +150,81 @@ def narrow_location(lock: dict, name: str) -> str:
     return nar.split("-", 1)[-1][:7] if nar else "an unknown revision"
 
 
+class ApiError(Exception):
+    pass
+
+
+def gh_api(path: str):
+    proc = sh(["gh", "api", path], check=False)
+    if proc.returncode != 0:
+        raise ApiError(f"gh api {path} failed: {' '.join(proc.stderr.split())[:200]}")
+    try:
+        return json.loads(proc.stdout)
+    except json.JSONDecodeError as e:
+        raise ApiError(f"gh api {path} returned malformed JSON: {e}") from e
+
+
+def cache_probe(repo: str, rev: str, cache: str) -> bool:
+    """Whether packages.<system>.default of repo@rev is in cache for every gated system.
+
+    Eval runs upstream code, so IFD and the upstream nixConfig stay off.
+    """
+    for system in botcore.CACHE_SYSTEMS:
+        ref = f"github:{repo}/{rev}#packages.{system}.default.outPath"
+        evaluated = sh(
+            [*NIX, "eval", "--raw", "--option", "allow-import-from-derivation", "false",
+             "--option", "accept-flake-config", "false", ref],
+            check=False,
+        )
+        if evaluated.returncode != 0:
+            print(f"::warning::cache probe: cannot evaluate {ref}")
+            return False
+        found = sh([*NIX, "path-info", "--store", cache, evaluated.stdout.strip()], check=False)
+        if found.returncode != 0:
+            return False
+    return True
+
+
+def resolve_target(repo: str, name: str, lock: dict, cache: str | None) -> botcore.Target:
+    node = botcore._root_node(lock, name)
+    branch = node["original"].get("ref") or gh_api(f"repos/{repo}")["default_branch"]
+    commits = [c["sha"] for c in gh_api(f"repos/{repo}/commits?sha={branch}&per_page=100")]
+    runs = gh_api(f"repos/{repo}/actions/runs?branch={branch}&event=push&per_page=100")
+    probe = (lambda sha: cache_probe(repo, sha, cache)) if cache else None
+    return botcore.pick_rev(
+        commits=commits,
+        locked=botcore.locked_rev(lock, name),
+        runs=runs["workflow_runs"],
+        total_runs=runs["total_count"],
+        probe=probe,
+    )
+
+
+def resolve_targets(repos: dict[str, str], gate: dict[str, str], lock: dict) -> dict[str, botcore.Target]:
+    """Targets for the app inputs in repos (input -> owner/repo); an API error holds only that input."""
+    targets: dict[str, botcore.Target] = {}
+    for name, repo in sorted(repos.items()):
+        try:
+            targets[name] = resolve_target(repo, name, lock, gate.get(name))
+        except (ApiError, KeyError) as e:
+            targets[name] = botcore.Target(gated=True, rev=None, newest=None, why=f"API error, lock kept: {e}")
+    rows = ["| Input | Locked | Newest upstream | Target | Why |", "| --- | --- | --- | --- | --- |"]
+    for name, t in targets.items():
+        locked = botcore.locked_rev(lock, name)
+        target = t["rev"] if t["rev"] else ("newest" if not t["gated"] else "lock kept")
+        rows.append(
+            f"| `{name}` | `{(locked or '-')[:12]}` | `{(t['newest'] or '-')[:12]}` "
+            f"| `{target[:12]}` | {t['why']} |"
+        )
+        if t["gated"] and t["rev"] is None and t["newest"] != locked:
+            print(f"::notice::{name} held at {(locked or '-')[:12]}: {t['why']}")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary and targets:
+        with open(summary, "a") as fh:
+            fh.write("### App input selection\n\n" + "\n".join(rows) + "\n\n")
+    return targets
+
+
 def cmd_prepare(args) -> None:
     out = pathlib.Path(args.out)
     lock_path = pathlib.Path("flake.lock")
@@ -169,13 +244,27 @@ def cmd_prepare(args) -> None:
             "nixpkgs": nixpkgs_side,
             "inputs": inputs_side,
         }
+    try:
+        upstreams = botcore.parse_upstreams(read_json(".github/upstreams.json", {}))
+        gate = botcore.parse_cache_gate(read_json(".github/cache-gate.json", {}), upstreams.values())
+    except botcore.ConfigError as e:
+        sys.exit(f"prepare: {e}")
+    considered = [args.only] if args.only else inputs_side
+    repos = {name: repo for repo, name in upstreams.items() if name in considered}
+    targets = resolve_targets(repos, gate, base_lock)
     narrow_changed = False
     narrow_lock = None
     try:
-        for tree, update in names.items():
+        for tree, names_in_tree in names.items():
             lock_path.write_bytes(base_bytes)
+            update, overrides = botcore.plan_update(names_in_tree, targets)
             if update:
-                subprocess.run([*NIX, "flake", "update", *update], check=True)
+                flags = [
+                    a
+                    for name, rev in overrides
+                    for a in ("--override-input", name, f"github:{repos[name]}/{rev}")
+                ]
+                subprocess.run([*NIX, "flake", "update", *update, *flags], check=True)
             new_lock = json.loads(lock_path.read_text())
             if botcore.locked_rev(new_lock, "nixpkgs") != botcore.locked_rev(
                 base_lock, "nixpkgs"
@@ -197,6 +286,8 @@ def cmd_prepare(args) -> None:
         if narrow_changed:
             where = narrow_location(narrow_lock, args.only)
             print(f"::notice::{args.only} locked at {where}")
+        elif args.only in targets:
+            print(f"::notice::{args.only} unchanged: {targets[args.only]['why']}")
         else:
             print(
                 f"::notice::{args.only} is already at its newest upstream; "

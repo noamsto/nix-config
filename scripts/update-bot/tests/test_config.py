@@ -2,8 +2,10 @@
 
 .github/upstreams.json maps a source repo to the root input that pins it.
 .github/consumers.json is empty by default; the CASCADE_CONSUMERS secret
-supplies recipients this public repo must not name. The nix check copies both
-plus flake.lock into src/, so look there first and fall back to the repo tree.
+supplies recipients this public repo must not name. .github/cache-gate.json
+names the inputs whose upstream cache must serve every system. The nix check
+copies these, lib/caches.nix and flake.lock into src/, so look there first and
+fall back to the repo tree.
 """
 
 import json
@@ -17,6 +19,7 @@ def config_file(name: str) -> Path:
     for path in (
         Path(__file__).parents[1] / name,
         Path(__file__).parents[3] / ".github" / name,
+        Path(__file__).parents[3] / "lib" / name,
     ):
         if path.exists():
             return path
@@ -63,6 +66,17 @@ class ConfigTest(unittest.TestCase):
                 )
                 self.assertEqual(run["mode"], "narrow")
                 self.assertEqual(run["input"], name)
+
+    def test_cache_gate_caches_are_trusted_substituters(self):
+        upstreams = botcore.parse_upstreams(json.loads(config_file("upstreams.json").read_text()))
+        gate = botcore.parse_cache_gate(
+            json.loads(config_file("cache-gate.json").read_text()), upstreams.values()
+        )
+        self.assertEqual(gate["dispatcher"], "https://dispatcher.cachix.org")
+        caches = config_file("caches.nix").read_text()
+        for name, cache in gate.items():
+            with self.subTest(input=name):
+                self.assertIn(f'"{cache}"', caches)
 
 
 if __name__ == "__main__":
