@@ -21,6 +21,7 @@ CAND_RE = re.compile(r"^[A-Za-z0-9_+-][A-Za-z0-9._+-]*$")
 FALLBACK_LINE = re.compile(
     r'(nixpkgs-fallback\.url = "github:nixos/nixpkgs/)[0-9a-f]{40}(";)'
 )
+STORE_PATH_RE = re.compile(r"/nix/store/[0-9a-z]{32}-[^/\s]+")
 REPORT_DIR = re.compile(r"^report-(combined|nixpkgs|inputs)-(\d+)-")
 
 
@@ -179,7 +180,11 @@ def cache_probe(repo: str, rev: str, cache: str) -> bool:
         if evaluated.returncode != 0:
             print(f"::warning::cache probe: cannot evaluate {ref}")
             return False
-        found = sh([*NIX, "path-info", "--store", cache, evaluated.stdout.strip()], check=False)
+        out = evaluated.stdout.strip()
+        if not STORE_PATH_RE.fullmatch(out):
+            print(f"::warning::cache probe: {ref} is not a store path")
+            return False
+        found = sh([*NIX, "path-info", "--store", cache, "--", out], check=False)
         if found.returncode != 0:
             return False
     return True
@@ -187,15 +192,19 @@ def cache_probe(repo: str, rev: str, cache: str) -> bool:
 
 def resolve_target(repo: str, name: str, lock: dict, cache: str | None) -> botcore.Target:
     node = botcore._root_node(lock, name)
-    branch = node["original"].get("ref") or gh_api(f"repos/{repo}")["default_branch"]
-    commits = [c["sha"] for c in gh_api(f"repos/{repo}/commits?sha={branch}&per_page=100")]
-    runs = gh_api(f"repos/{repo}/actions/runs?branch={branch}&event=push&per_page=100")
+    try:
+        branch = node["original"].get("ref") or gh_api(f"repos/{repo}")["default_branch"]
+        commits = [c["sha"] for c in gh_api(f"repos/{repo}/commits?sha={branch}&per_page=100")]
+        runs = gh_api(f"repos/{repo}/actions/runs?branch={branch}&event=push&per_page=100")
+        workflow_runs, total_runs = runs["workflow_runs"], runs["total_count"]
+    except (KeyError, TypeError) as e:
+        raise ApiError(f"unexpected API response shape: {e!r}") from e
     probe = (lambda sha: cache_probe(repo, sha, cache)) if cache else None
     return botcore.pick_rev(
         commits=commits,
         locked=botcore.locked_rev(lock, name),
-        runs=runs["workflow_runs"],
-        total_runs=runs["total_count"],
+        runs=workflow_runs,
+        total_runs=total_runs,
         probe=probe,
     )
 
@@ -206,7 +215,7 @@ def resolve_targets(repos: dict[str, str], gate: dict[str, str], lock: dict) -> 
     for name, repo in sorted(repos.items()):
         try:
             targets[name] = resolve_target(repo, name, lock, gate.get(name))
-        except (ApiError, KeyError) as e:
+        except ApiError as e:
             targets[name] = botcore.Target(gated=True, rev=None, newest=None, why=f"API error, lock kept: {e}")
     rows = ["| Input | Locked | Newest upstream | Target | Why |", "| --- | --- | --- | --- | --- |"]
     for name, t in targets.items():
@@ -286,7 +295,7 @@ def cmd_prepare(args) -> None:
         if narrow_changed:
             where = narrow_location(narrow_lock, args.only)
             print(f"::notice::{args.only} locked at {where}")
-        elif args.only in targets:
+        elif args.only in targets and targets[args.only]["gated"]:
             print(f"::notice::{args.only} unchanged: {targets[args.only]['why']}")
         else:
             print(

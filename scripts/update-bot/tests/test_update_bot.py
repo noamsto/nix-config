@@ -848,9 +848,60 @@ class PrepareTest(unittest.TestCase):
         self.assertTrue(any("tmux-og held" in p and "HTTP 502" in p for p in printed))
         self.assertIn("API error", self.summary.read_text())
 
+    def test_malformed_api_response_holds_the_input(self):
+        # Every endpoint answers an error object instead of its list or fields.
+        self.gh_api = lambda path: {"message": "Not Found"}
+        calls, outputs, printed = self.prepare("tmux-og")
+        self.assertEqual(calls, [])
+        self.assertEqual(outputs, {"narrow-changed": "false"})
+        self.assertTrue(any("unexpected API response shape" in p for p in printed))
+
+    def test_ungated_input_at_its_newest_says_so(self):
+        self.runs = []
+        _, _, printed = self.prepare("tmux-og", changed=False)
+        self.assertIn(
+            "::notice::tmux-og is already at its newest upstream; nothing to do", printed
+        )
+
     def test_only_must_be_an_input_side_root_input(self):
         with self.assertRaises(SystemExit):
             self.prepare("nixpkgs", changed=False)
+
+
+class CacheProbeTest(unittest.TestCase):
+    OUT = "/nix/store/s3cfmwbyx91p98i2b5aqnhjkijnifcaj-dispatcher-all"
+
+    def probe(self, eval_out: str, path_info_rc: int = 0):
+        calls = []
+
+        def sh(cmd, check=True):
+            calls.append(cmd)
+            if "eval" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, eval_out, "")
+            return subprocess.CompletedProcess(cmd, path_info_rc, "", "")
+
+        with mock.patch.object(update_bot, "sh", sh), mock.patch("builtins.print"):
+            got = update_bot.cache_probe("noamsto/x", "f" * 40, "https://x.cachix.org")
+        return got, calls
+
+    def test_cached_on_every_system(self):
+        got, calls = self.probe(self.OUT + "\n")
+        self.assertIs(got, True)
+        self.assertEqual(len(calls), 2 * len(botcore.CACHE_SYSTEMS))
+        self.assertEqual(calls[1][-2:], ["--", self.OUT])
+        self.assertIn("accept-flake-config", calls[0])
+
+    def test_missing_is_not_cached(self):
+        got, calls = self.probe(self.OUT, path_info_rc=1)
+        self.assertIs(got, False)
+        self.assertEqual(len(calls), 2)
+
+    def test_eval_result_that_is_not_a_store_path_is_not_cached(self):
+        for out in ("--help", "/nix/store/short-x", self.OUT + "/bin"):
+            with self.subTest(out=out):
+                got, calls = self.probe(out)
+                self.assertIs(got, False)
+                self.assertEqual(len(calls), 1)
 
 
 class FinalizeCliTest(unittest.TestCase):

@@ -63,12 +63,15 @@ defaults:
 # App input selection (nightly and narrow alike, in prepare): an upstreams.json
 # input moves to the newest commit of its upstream branch, newer than its lock,
 # whose push-event Actions runs on that branch all completed green (any red,
-# cancelled or still-running push workflow holds the commit). An input listed in
+# cancelled or still-running push workflow holds the commit; only the newest 100
+# runs are read, so a commit with no run there, or whose runs that page may
+# cut, is not green). An input listed in
 # .github/cache-gate.json also needs packages.{x86_64-linux,aarch64-darwin}.default
 # of that commit in the named cache (`nix path-info --store`; at most four
 # candidates are probed), so a switch on either system substitutes instead of
 # building. An upstream with no push CI at all moves to its newest as before;
-# nixpkgs and third-party inputs are untouched. No qualifying commit, or a
+# nixpkgs and third-party inputs are outside this rule and update to their
+# newest as before. No qualifying commit, or a
 # GitHub API error, keeps the lock and says why in the step summary. The pinned
 # rev comes only from GitHub's API for the allowlisted repo (its commit list,
 # so it is reachable from the branch, and its runs) and from narinfo in a cache

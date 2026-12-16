@@ -292,9 +292,10 @@ def pick_rev(
 ) -> Target:
     """Choose the rev an app input moves to.
 
-    `commits` is the upstream branch, newest first; `runs` its push runs. Only
-    commits newer than `locked` are candidates, so the input never moves back.
-    An upstream with no push CI at all is ungated (`gated` False: a plain
+    `commits` is the upstream branch, newest first; `runs` its newest push
+    runs, `total_runs` how many exist. The walk stops at `locked`; a lock
+    missing from the page (older, or dropped by a force-push) leaves the whole
+    page as candidates. An upstream with no push CI at all is ungated (`gated` False: a plain
     update to its newest). Otherwise the newest CI-green candidate that also
     passes `probe` (when the input is cache-gated) wins; `rev` None is a hold.
     """
@@ -304,6 +305,9 @@ def pick_rev(
     if newest == locked:
         return Target(gated=True, rev=None, newest=newest, why="already at its newest upstream")
     green = ci_green(runs)
+    if runs and total_runs > len(runs):
+        # The page may cut the oldest commit's runs; a red sibling could be on the next page.
+        green.discard(runs[-1]["head_sha"])
     probes = 0
     for sha in commits:
         if sha == locked:

@@ -605,6 +605,12 @@ class PickRevTest(unittest.TestCase):
         self.assertEqual(len(probed), botcore.MAX_PROBES)
         self.assertIn(f"newest {botcore.MAX_PROBES}", target["why"])
 
+    def test_commit_whose_runs_the_page_may_cut_is_not_green(self):
+        # s2's green run is the last on a truncated page; a red sibling may be on the next.
+        runs = [run("s4", "failure"), run("s3", "failure"), run("s2", "success")]
+        self.assertEqual(self.pick(runs, total_runs=4)["rev"], None)
+        self.assertEqual(self.pick(runs, total_runs=3)["rev"], "s2")
+
     def test_upstream_without_push_ci_is_ungated(self):
         target = self.pick([], total_runs=0)
         self.assertEqual((target["gated"], target["rev"], target["newest"]), (False, None, "s5"))
