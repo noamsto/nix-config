@@ -57,19 +57,20 @@
   piLensConfig = pkgs.writeText "pi-lens-config.json" (builtins.toJSON {
     lsp = {
       disabledServers = ["python" "python-jedi" "go" "typescript" "deno" "nix" "bash" "lua" "yaml"];
-      servers = lib.mapAttrs' (name: s:
-        lib.nameValuePair "${
-          if s.secondary or false
-          then "secondary"
-          else "primary"
-        }-${name}" {
-          inherit name;
-          command = lib.getExe s.package;
-          # pi-lens appends --stdio when args is absent; the wrappers take none.
-          args = [];
-          extensions = builtins.attrNames s.extensions;
-        })
-      lspServers;
+      servers =
+        lib.mapAttrs' (name: s:
+          lib.nameValuePair "${
+            if s.secondary or false
+            then "secondary"
+            else "primary"
+          }-${name}" {
+            inherit name;
+            command = lib.getExe s.package;
+            # pi-lens appends --stdio when args is absent; the wrappers take none.
+            args = [];
+            extensions = builtins.attrNames s.extensions;
+          })
+        lspServers;
     };
   });
 

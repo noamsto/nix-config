@@ -58,9 +58,9 @@
     hostnameArgs
     ++ lib.optionals (listenAddress != null) ["-addr" listenAddress]
     ++ lib.concatLists (lib.mapAttrsToList (name: url:
-      ["-peer" "${name}=${url}"]
-      ++ lib.optionals (tokenFile != null) ["-peer-token-file" "${name}=${tokenFile}"])
-    peers)
+        ["-peer" "${name}=${url}"]
+        ++ lib.optionals (tokenFile != null) ["-peer-token-file" "${name}=${tokenFile}"])
+      peers)
     ++ lib.optionals (geminiKeyFile != null) ["-gemini-key-file" geminiKeyFile];
 
   # tmuxPackage first: houston must see the same tmux binary version

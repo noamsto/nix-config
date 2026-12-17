@@ -28,7 +28,10 @@ in
     export XDG_DATA_HOME=$TMPDIR/data XDG_STATE_HOME=$TMPDIR/state XDG_CACHE_HOME=$TMPDIR/cache
     mkdir -p "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
     cd "$TMPDIR"
-    nvim --headless "+checkhealth lazy" "+w! $TMPDIR/health.txt" +qa
+    # checkhealth is async since nvim 0.13 and sets the buffer nomodifiable when done.
+    nvim --headless "+checkhealth lazy" \
+      "+lua assert(vim.wait(60000, function() return not vim.bo.modifiable end), 'checkhealth timed out')" \
+      "+w! $TMPDIR/health.txt" +qa
     test -s "$TMPDIR/health.txt" || { echo 'checkhealth wrote no output' >&2; exit 1; }
     if grep -q ERROR "$TMPDIR/health.txt"; then cat "$TMPDIR/health.txt"; exit 1; fi
     printf 'local x = 1\n' > a.lua
