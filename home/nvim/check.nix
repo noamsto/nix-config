@@ -30,7 +30,7 @@ in
     cd "$TMPDIR"
     # checkhealth is async since nvim 0.13 and sets the buffer nomodifiable when done.
     nvim --headless "+checkhealth lazy" \
-      "+lua assert(vim.wait(60000, function() return not vim.bo.modifiable end), 'checkhealth timed out')" \
+      "+lua if not vim.wait(60000, function() return not vim.bo.modifiable end) then vim.cmd('cquit 1') end" \
       "+w! $TMPDIR/health.txt" +qa
     test -s "$TMPDIR/health.txt" || { echo 'checkhealth wrote no output' >&2; exit 1; }
     if grep -q ERROR "$TMPDIR/health.txt"; then cat "$TMPDIR/health.txt"; exit 1; fi
