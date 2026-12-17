@@ -90,13 +90,14 @@ in
       runHook postInstall
     '';
 
-    passthru.compileAssets = lib.mapAttrs (_: asset:
-      fetchurl {
-        name = "pi-bolt-${version}-${asset.target}.tar.gz";
-        url = "https://github.com/opensec-git/Pi-Bolt/releases/download/bolt-v${version}/pi-bolt-${asset.target}.tar.gz";
-        inherit (asset) hash;
-      })
-    compileAssets;
+    passthru.compileAssets =
+      lib.mapAttrs (_: asset:
+        fetchurl {
+          name = "pi-bolt-${version}-${asset.target}.tar.gz";
+          url = "https://github.com/opensec-git/Pi-Bolt/releases/download/bolt-v${version}/pi-bolt-${asset.target}.tar.gz";
+          inherit (asset) hash;
+        })
+      compileAssets;
 
     meta = {
       description = "Pi compiled ahead of time into one native executable";
