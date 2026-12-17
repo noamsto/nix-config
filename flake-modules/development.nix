@@ -261,6 +261,13 @@
         done
 
         ${config.pre-commit.installationScript}
+        # prek records its store path in the hook command, so every nixpkgs bump
+        # drifts .git/config; call prek from PATH (home/packages.nix) instead.
+        for t in pre-commit pre-push; do
+          if git config --get "hook.prek-managed-$t.command" >/dev/null 2>&1; then
+            git config "hook.prek-managed-$t.command" "exec prek hook-impl --hook-type=$t --config=.pre-commit-config.yaml --"
+          fi
+        done
 
         # Enhanced environment setup
         export EDITOR=nvim

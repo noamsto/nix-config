@@ -154,6 +154,7 @@ in {
       yq-go
       shellcheck
       shfmt
+      prek # git hooks; devshell hook commands call it from PATH
 
       # `cmd | osc copy` reaches the *client's* clipboard over ssh. wl-copy
       # can't: it needs a compositor, and the headless hosts have none. tmux
