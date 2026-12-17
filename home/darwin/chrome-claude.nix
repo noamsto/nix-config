@@ -58,8 +58,8 @@ in
     home.packages = [chromium-claude];
 
     home.file = lib.listToAttrs (map (id:
-      lib.nameValuePair "${lib.removePrefix "${config.home.homeDirectory}/" dataDir}/External Extensions/${id}.json" {
-        text = builtins.toJSON {external_update_url = "https://clients2.google.com/service/update2/crx";};
-      })
-    extensionIds);
+        lib.nameValuePair "${lib.removePrefix "${config.home.homeDirectory}/" dataDir}/External Extensions/${id}.json" {
+          text = builtins.toJSON {external_update_url = "https://clients2.google.com/service/update2/crx";};
+        })
+      extensionIds);
   }

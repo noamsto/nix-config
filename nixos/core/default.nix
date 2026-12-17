@@ -102,10 +102,23 @@ in {
   };
 
   system = {
+    # Runs before nixpkgs' binsh, which exchanges /bin with a /bin -> usr/bin
+    # link and then rmdirs the old /bin; a leftover bash there makes that fail.
+    activationScripts.binbashPre = ''
+      if [ -d /bin ] && [ ! -L /bin ]; then
+        rm -f /bin/bash
+      fi
+      # A failed binsh leaves the old directory (or a link inside it) behind.
+      if [ -d /.bin.tmp ] && [ ! -L /.bin.tmp ] &&
+        [ -z "$(${pkgs.findutils}/bin/find /.bin.tmp -mindepth 1 ! -type l -print -quit)" ]; then
+        rm -rf /.bin.tmp
+      fi
+    '';
+    activationScripts.binsh.deps = ["binbashPre"];
     activationScripts.binbash = {
       deps = ["binsh"];
       text = ''
-        [ -f /bin/bash ] || ln -s /bin/sh /bin/bash
+        [ -e /bin/bash ] || ln -s sh /bin/bash
       '';
     };
     nixos.tags = [config.desktop.mode];

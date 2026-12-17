@@ -29,14 +29,11 @@
     pname = "kitty-bidi-unwrapped";
     inherit version src;
 
-    inherit
-      ((buildGo126Module {
-        pname = "kitty-bidi-go-modules";
-        inherit src version;
-        vendorHash = "sha256-nK+3w5iJwz7INdWm3q3dWcbRrKpyf7CmC0BRXdI0lFA=";
-      }))
-      goModules
-      ;
+    inherit ((buildGo126Module {
+      pname = "kitty-bidi-go-modules";
+      inherit src version;
+      vendorHash = "sha256-nK+3w5iJwz7INdWm3q3dWcbRrKpyf7CmC0BRXdI0lFA=";
+    })) goModules;
 
     buildInputs =
       old.buildInputs
