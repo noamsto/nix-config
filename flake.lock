@@ -355,11 +355,11 @@
         "treefmt-nix": "treefmt-nix"
       },
       "locked": {
-        "lastModified": 1797623807,
-        "narHash": "sha256-UGTTahI90yn2Ws3YjwX2tEzKH6xgeCdXIPVlQKDNEyc=",
+        "lastModified": 1797625397,
+        "narHash": "sha256-SxP5EO2EV2jxfUhwor7wlWnyZ24oUJh6tUxLs/gFMJ8=",
         "owner": "noamsto",
         "repo": "dispatcher",
-        "rev": "b4a847d33526a468daba19b25303a0f5f5972cb7",
+        "rev": "1c55057d3a10937ffa741472f9743038fad5d9d2",
         "type": "github"
       },
       "original": {
