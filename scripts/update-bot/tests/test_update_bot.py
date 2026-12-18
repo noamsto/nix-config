@@ -421,7 +421,10 @@ def cli_lock(tmux_rev: str = "c" * 40) -> dict:
                 },
             },
             "nixpkgs-fallback": {"locked": {"rev": "d" * 40}},
-            "tmux-og": {"locked": {"rev": tmux_rev}},
+            "tmux-og": {
+                "locked": {"rev": tmux_rev},
+                "original": {"type": "github", "owner": "noamsto", "repo": "tmux-og"},
+            },
         }
     }
 
@@ -474,7 +477,8 @@ class SelectCliTest(unittest.TestCase):
             },
         )
         self.assertIn(
-            f"::notice::on-demand: noamsto/tmux-og announced {self.REV}; moving tmux-og",
+            f"::notice::on-demand: noamsto/tmux-og announced {self.REV}; "
+            "checking tmux-og for its newest CI-green commit",
             printed,
         )
 
@@ -674,9 +678,11 @@ class RecipientCliTest(unittest.TestCase):
         self.assertFalse(any("other/consumer-c" in line for line in lines))
 
 
-class PrepareNarrowTest(unittest.TestCase):
+class PrepareTest(unittest.TestCase):
     BASE_REV = "a" * 40
     NEW_REV = "b" * 40
+    HEAD_REV = "c" * 40
+    PAYLOAD_REV = "e" * 40
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -685,57 +691,217 @@ class PrepareNarrowTest(unittest.TestCase):
         old_cwd = os.getcwd()
         os.chdir(self.tmp)
         self.addCleanup(os.chdir, old_cwd)
+        self.summary = self.tmp / "summary.md"
+        env = mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(self.summary)})
+        env.start()
+        self.addCleanup(env.stop)
         self.pins = {"frozenInputs": [], "pins": []}
         self.lock_path = self.tmp / "flake.lock"
         self.lock_path.write_text(json.dumps(cli_lock(self.BASE_REV)) + "\n")
         (self.tmp / "pins.json").write_text(json.dumps(self.pins) + "\n")
+        (self.tmp / ".github").mkdir()
+        (self.tmp / ".github/upstreams.json").write_text('{"noamsto/tmux-og": "tmux-og"}\n')
         self.out = self.tmp / "out"
+        # Upstream main, newest first: HEAD_REV (CI still running), NEW_REV
+        # (green), BASE_REV (the lock).
+        self.commits = [self.HEAD_REV, self.NEW_REV, self.BASE_REV]
+        self.runs = [
+            {"head_sha": self.HEAD_REV, "status": "in_progress", "conclusion": None},
+            {"head_sha": self.NEW_REV, "status": "completed", "conclusion": "success"},
+            {"head_sha": self.BASE_REV, "status": "completed", "conclusion": "success"},
+        ]
+        self.api_error = False
+        self.probed: list[str] = []
 
-    def prepare(self, only: str, changed: bool):
+    def write_cache_gate(self):
+        (self.tmp / ".github/cache-gate.json").write_text(
+            '{"tmux-og": "https://lazytmux.cachix.org"}\n'
+        )
+
+    def gh_api(self, path):
+        if self.api_error:
+            raise update_bot.ApiError(f"gh api {path} failed: HTTP 502")
+        if path == "repos/noamsto/tmux-og":
+            return {"default_branch": "main"}
+        if path.startswith("repos/noamsto/tmux-og/commits?sha=main&"):
+            return [{"sha": s} for s in self.commits]
+        if path.startswith("repos/noamsto/tmux-og/actions/runs?branch=main&event=push&"):
+            return {"total_count": len(self.runs), "workflow_runs": self.runs}
+        raise AssertionError(path)
+
+    def prepare(self, only, changed=True, probe=None):
         base_bytes = self.lock_path.read_bytes()
         calls: list[list[str]] = []
 
         def fake_run(cmd, **kwargs):
             calls.append(list(cmd))
-            if changed and cmd[-3:] == ["flake", "update", "tmux-og"]:
-                self.lock_path.write_text(json.dumps(cli_lock(self.NEW_REV)) + "\n")
+            if changed and "tmux-og" in cmd:
+                overridden = "--override-input" in cmd
+                rev = cmd[-1].rsplit("/", 1)[-1] if overridden else self.commits[0]
+                self.lock_path.write_text(json.dumps(cli_lock(rev)) + "\n")
             return subprocess.CompletedProcess(cmd, 0)
 
+        def fake_probe(repo, rev, cache):
+            self.assertEqual((repo, cache), ("noamsto/tmux-og", "https://lazytmux.cachix.org"))
+            self.probed.append(rev)
+            return probe(rev)
+
         outputs: list[tuple[str, str]] = []
+        printed: list[str] = []
         with (
             mock.patch.object(update_bot.subprocess, "run", fake_run),
+            mock.patch.object(update_bot, "gh_api", self.gh_api),
+            mock.patch.object(update_bot, "cache_probe", fake_probe),
             mock.patch.object(
                 update_bot, "set_output", side_effect=lambda k, v: outputs.append((k, v))
             ),
-            mock.patch("builtins.print"),
+            mock.patch("builtins.print", side_effect=lambda *a: printed.append(a[0])),
         ):
             update_bot.cmd_prepare(Namespace(out=str(self.out), only=only))
-        return calls, dict(outputs), base_bytes
+        self.assertEqual(self.lock_path.read_bytes(), base_bytes)
+        return calls, dict(outputs), printed
 
-    def test_only_writes_narrow_tree_and_restores_lock(self):
-        calls, outputs, base_bytes = self.prepare("tmux-og", changed=True)
+    def narrow_rev(self):
+        lock = json.loads((self.out / "narrow" / "flake.lock").read_text())
+        return lock["nodes"]["tmux-og"]["locked"]["rev"]
+
+    def test_ungated_upstream_moves_to_newest_with_a_plain_update(self):
+        self.runs = []
+        calls, outputs, _ = self.prepare("tmux-og")
         self.assertEqual(outputs, {"narrow-changed": "true"})
         self.assertEqual(sorted(p.name for p in self.out.iterdir()), ["narrow"])
-        narrow = self.out / "narrow"
+        self.assertEqual(self.narrow_rev(), self.HEAD_REV)
         self.assertEqual(
-            json.loads((narrow / "flake.lock").read_text())["nodes"]["tmux-og"]["locked"][
-                "rev"
-            ],
-            self.NEW_REV,
+            (self.out / "narrow" / "pins.json").read_text(), botcore.dump_pins(self.pins)
         )
-        self.assertEqual((narrow / "pins.json").read_text(), botcore.dump_pins(self.pins))
-        self.assertEqual(self.lock_path.read_bytes(), base_bytes)
         self.assertEqual([c[-3:] for c in calls], [["flake", "update", "tmux-og"]])
 
-    def test_unchanged_lock_reports_false(self):
-        calls, outputs, base_bytes = self.prepare("tmux-og", changed=False)
+    def test_missing_upstreams_file_is_ungated(self):
+        (self.tmp / ".github/upstreams.json").unlink()
+        calls, outputs, _ = self.prepare("tmux-og", changed=False)
         self.assertEqual(outputs, {"narrow-changed": "false"})
-        self.assertEqual(self.lock_path.read_bytes(), base_bytes)
         self.assertEqual([c[-3:] for c in calls], [["flake", "update", "tmux-og"]])
+
+    def test_payload_rev_never_pins(self):
+        # The announced rev is upstream's head but its CI is still running.
+        # select keeps it only as a message; prepare never sees it and locks
+        # the newest API-green commit.
+        self.commits.insert(0, self.PAYLOAD_REV)
+        self.runs.insert(
+            0, {"head_sha": self.PAYLOAD_REV, "status": "queued", "conclusion": None}
+        )
+        events, code = run_cli(
+            [
+                "update_bot.py",
+                "select",
+                "--event=repository_dispatch",
+                "--source=noamsto/tmux-og",
+                f"--rev={self.PAYLOAD_REV}",
+            ],
+            {},
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(outputs(events)["rev"], self.PAYLOAD_REV)
+        calls, outs, _ = self.prepare("tmux-og")
+        self.assertEqual(outs, {"narrow-changed": "true"})
+        self.assertEqual(
+            calls[0][-5:],
+            [
+                "update",
+                "tmux-og",
+                "--override-input",
+                "tmux-og",
+                f"github:noamsto/tmux-og/{self.NEW_REV}",
+            ],
+        )
+        self.assertFalse(any(self.PAYLOAD_REV in arg for c in calls for arg in c))
+        self.assertEqual(self.narrow_rev(), self.NEW_REV)
+
+    def test_cache_gated_input_skips_uncached_commits(self):
+        self.write_cache_gate()
+        self.runs[0] = {"head_sha": self.HEAD_REV, "status": "completed", "conclusion": "success"}
+        calls, outputs, _ = self.prepare("tmux-og", probe=lambda rev: rev == self.NEW_REV)
+        self.assertEqual(self.probed, [self.HEAD_REV, self.NEW_REV])
+        self.assertEqual(outputs, {"narrow-changed": "true"})
+        self.assertEqual(calls[0][-1], f"github:noamsto/tmux-og/{self.NEW_REV}")
+        self.assertEqual(self.narrow_rev(), self.NEW_REV)
+
+    def test_nothing_cached_newer_than_the_lock_keeps_it(self):
+        self.write_cache_gate()
+        calls, outputs, printed = self.prepare("tmux-og", probe=lambda rev: False)
+        self.assertEqual(self.probed, [self.NEW_REV])
+        self.assertEqual(calls, [])
+        self.assertEqual(outputs, {"narrow-changed": "false"})
+        self.assertEqual(self.narrow_rev(), self.BASE_REV)
+        self.assertTrue(any(p.startswith("::notice::tmux-og unchanged:") for p in printed))
+        self.assertIn("lock kept", self.summary.read_text())
+
+    def test_api_error_holds_only_that_input(self):
+        self.api_error = True
+        calls, outputs, printed = self.prepare(None, changed=False)
+        self.assertEqual(
+            outputs,
+            {"combined-changed": "false", "nixpkgs-changed": "false", "inputs-changed": "false"},
+        )
+        # combined and nixpkgs still update nixpkgs; the inputs side has nothing left.
+        self.assertEqual([c[-3:] for c in calls], [["flake", "update", "nixpkgs"]] * 2)
+        self.assertTrue(any("tmux-og held" in p and "HTTP 502" in p for p in printed))
+        self.assertIn("API error", self.summary.read_text())
+
+    def test_malformed_api_response_holds_the_input(self):
+        # Every endpoint answers an error object instead of its list or fields.
+        self.gh_api = lambda path: {"message": "Not Found"}
+        calls, outputs, printed = self.prepare("tmux-og")
+        self.assertEqual(calls, [])
+        self.assertEqual(outputs, {"narrow-changed": "false"})
+        self.assertTrue(any("unexpected API response shape" in p for p in printed))
+
+    def test_ungated_input_at_its_newest_says_so(self):
+        self.runs = []
+        _, _, printed = self.prepare("tmux-og", changed=False)
+        self.assertIn(
+            "::notice::tmux-og is already at its newest upstream; nothing to do", printed
+        )
 
     def test_only_must_be_an_input_side_root_input(self):
         with self.assertRaises(SystemExit):
             self.prepare("nixpkgs", changed=False)
+
+
+class CacheProbeTest(unittest.TestCase):
+    OUT = "/nix/store/s3cfmwbyx91p98i2b5aqnhjkijnifcaj-dispatcher-all"
+
+    def probe(self, eval_out: str, path_info_rc: int = 0):
+        calls = []
+
+        def sh(cmd, check=True):
+            calls.append(cmd)
+            if "eval" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, eval_out, "")
+            return subprocess.CompletedProcess(cmd, path_info_rc, "", "")
+
+        with mock.patch.object(update_bot, "sh", sh), mock.patch("builtins.print"):
+            got = update_bot.cache_probe("noamsto/x", "f" * 40, "https://x.cachix.org")
+        return got, calls
+
+    def test_cached_on_every_system(self):
+        got, calls = self.probe(self.OUT + "\n")
+        self.assertIs(got, True)
+        self.assertEqual(len(calls), 2 * len(botcore.CACHE_SYSTEMS))
+        self.assertEqual(calls[1][-2:], ["--", self.OUT])
+        self.assertIn("accept-flake-config", calls[0])
+
+    def test_missing_is_not_cached(self):
+        got, calls = self.probe(self.OUT, path_info_rc=1)
+        self.assertIs(got, False)
+        self.assertEqual(len(calls), 2)
+
+    def test_eval_result_that_is_not_a_store_path_is_not_cached(self):
+        for out in ("--help", "/nix/store/short-x", self.OUT + "/bin"):
+            with self.subTest(out=out):
+                got, calls = self.probe(out)
+                self.assertIs(got, False)
+                self.assertEqual(len(calls), 1)
 
 
 class FinalizeCliTest(unittest.TestCase):

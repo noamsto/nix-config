@@ -6,7 +6,8 @@ import datetime
 import fnmatch
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from typing import TypedDict
 
 ALWAYS_EXCLUDED = ("nixpkgs-fallback", "nixpkgs-bambu")
 
@@ -31,6 +32,24 @@ def parse_upstreams(doc: object) -> dict[str, str]:
             raise ConfigError(f"bad upstream source {json.dumps(str(key)[:80])}")
         if not isinstance(value, str) or not INPUT_NAME_RE.fullmatch(value):
             raise ConfigError(f"bad upstream input {json.dumps(str(value)[:80])} for {json.dumps(key[:80])}")
+        out[key] = value
+    return out
+
+
+CACHE_URL_RE = re.compile(r"https://[A-Za-z0-9.-]+")
+
+
+def parse_cache_gate(doc: object, inputs: Iterable[str]) -> dict[str, str]:
+    """Validate a `.github/cache-gate.json` document: upstream input -> cache URL."""
+    if not isinstance(doc, dict):
+        raise ConfigError("cache-gate must be a JSON object")
+    known = set(inputs)
+    out = {}
+    for key, value in doc.items():
+        if key not in known:
+            raise ConfigError(f"cache-gate input {json.dumps(str(key)[:80])} is not in upstreams.json")
+        if not isinstance(value, str) or not CACHE_URL_RE.fullmatch(value):
+            raise ConfigError(f"bad cache {json.dumps(str(value)[:80])} for {json.dumps(key[:80])}")
         out[key] = value
     return out
 
@@ -228,6 +247,100 @@ def select_run(
 def locked_rev(lock: dict, name: str) -> str | None:
     node = _root_node(lock, name)
     return node.get("locked", {}).get("rev") if node else None
+
+
+GREEN_CONCLUSIONS = ("success", "skipped", "neutral")
+MAX_PROBES = 4
+# The systems this flake builds that an upstream cache must serve.
+CACHE_SYSTEMS = ("x86_64-linux", "aarch64-darwin")
+
+
+class Target(TypedDict):
+    """Where an app input moves: gated False updates it plainly to its newest;
+    gated with rev None holds the lock; gated with a rev overrides it there."""
+
+    gated: bool
+    rev: str | None
+    newest: str | None
+    why: str
+
+
+def ci_green(runs: list[dict]) -> set[str]:
+    """Shas whose push runs all completed green, with at least one success.
+
+    Strict across every push workflow: an in-flight or red sibling run holds
+    the commit, because only a finished run proves its cache push happened.
+    """
+    by_sha: dict[str, list[dict]] = {}
+    for run in runs:
+        by_sha.setdefault(run["head_sha"], []).append(run)
+    return {
+        sha
+        for sha, rs in by_sha.items()
+        if all(r["status"] == "completed" and r["conclusion"] in GREEN_CONCLUSIONS for r in rs)
+        and any(r["conclusion"] == "success" for r in rs)
+    }
+
+
+def pick_rev(
+    *,
+    commits: list[str],
+    locked: str | None,
+    runs: list[dict],
+    total_runs: int,
+    probe: Callable[[str], bool] | None,
+) -> Target:
+    """Choose the rev an app input moves to.
+
+    `commits` is the upstream branch, newest first; `runs` its newest push
+    runs, `total_runs` how many exist. The walk stops at `locked`; a lock
+    missing from the page (older, or dropped by a force-push) leaves the whole
+    page as candidates. An upstream with no push CI at all is ungated (`gated` False: a plain
+    update to its newest). Otherwise the newest CI-green candidate that also
+    passes `probe` (when the input is cache-gated) wins; `rev` None is a hold.
+    """
+    newest = commits[0] if commits else None
+    if total_runs == 0:
+        return Target(gated=False, rev=None, newest=newest, why="no push CI upstream; moves to its newest")
+    if newest == locked:
+        return Target(gated=True, rev=None, newest=newest, why="already at its newest upstream")
+    green = ci_green(runs)
+    if runs and total_runs > len(runs):
+        # The page may cut the oldest commit's runs; a red sibling could be on the next page.
+        green.discard(runs[-1]["head_sha"])
+    probes = 0
+    for sha in commits:
+        if sha == locked:
+            break
+        if sha not in green:
+            continue
+        if probe is None:
+            return Target(gated=True, rev=sha, newest=newest, why="newest CI-green commit")
+        if probes == MAX_PROBES:
+            break
+        probes += 1
+        if probe(sha):
+            return Target(gated=True, rev=sha, newest=newest, why="newest CI-green commit cached for every system")
+    what = "CI-green commit cached for every system" if probe else "CI-green commit"
+    limit = f" among the newest {MAX_PROBES} CI-green ones" if probe and probes == MAX_PROBES else ""
+    return Target(gated=True, rev=None, newest=newest, why=f"no {what} newer than the lock{limit}; lock kept")
+
+
+def plan_update(names: list[str], targets: dict[str, Target]) -> tuple[list[str], list[tuple[str, str]]]:
+    """Split names into a `nix flake update` list and (input, rev) overrides.
+
+    Held inputs are dropped, so the lock keeps them; names without a target
+    (third-party inputs, ungated app inputs) update to their newest as before.
+    """
+    update, overrides = [], []
+    for name in names:
+        target = targets.get(name)
+        if target and target["gated"]:
+            if target["rev"] is None:
+                continue
+            overrides.append((name, target["rev"]))
+        update.append(name)
+    return update, overrides
 
 
 def drop_auto_pins(pins_doc: dict) -> dict:

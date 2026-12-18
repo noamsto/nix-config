@@ -519,6 +519,132 @@ class InputSetsTest(unittest.TestCase):
         self.assertIsNone(botcore.locked_rev(load("lock-new.json"), "absent"))
 
 
+def run(sha: str, conclusion: str | None, status: str = "completed") -> dict:
+    return {"head_sha": sha, "status": status, "conclusion": conclusion}
+
+
+class CiGreenTest(unittest.TestCase):
+    def test_every_push_run_must_finish_green(self):
+        runs = [
+            run("a", "success"),
+            run("b", "success"),
+            run("b", "failure"),
+            run("c", None, "in_progress"),
+            run("d", "cancelled"),
+            run("e", "skipped"),
+            run("f", "success"),
+            run("f", "neutral"),
+        ]
+        self.assertEqual(botcore.ci_green(runs), {"a", "f"})
+
+
+class PickRevTest(unittest.TestCase):
+    """Upstream main newest first: s5 (head) ... s1, with the lock at s1."""
+
+    COMMITS = ("s5", "s4", "s3", "s2", "s1")
+
+    def pick(self, runs, probe=None, locked="s1", commits=None, total_runs=None):
+        return botcore.pick_rev(
+            commits=list(self.COMMITS) if commits is None else commits,
+            locked=locked,
+            runs=runs,
+            total_runs=len(runs) if total_runs is None else total_runs,
+            probe=probe,
+        )
+
+    def test_newest_uncached_picks_newest_cached_older_commit(self):
+        probed = []
+
+        def probe(sha):
+            probed.append(sha)
+            return sha == "s3"
+
+        runs = [run(s, "success") for s in self.COMMITS]
+        target = self.pick(runs, probe)
+        self.assertEqual(target, {"gated": True, "rev": "s3", "newest": "s5", "why": target["why"]})
+        self.assertEqual(probed, ["s5", "s4", "s3"])
+
+    def test_newest_not_ci_green_picks_newest_green_older_commit(self):
+        runs = [
+            run("s5", None, "in_progress"),
+            run("s4", "failure"),
+            run("s3", "cancelled"),
+            run("s2", "success"),
+        ]
+        target = self.pick(runs)
+        self.assertEqual((target["gated"], target["rev"]), (True, "s2"))
+
+    def test_nothing_cached_newer_than_the_lock_holds_and_never_probes_the_lock(self):
+        probed = []
+        runs = [run(s, "success") for s in self.COMMITS]
+        target = self.pick(runs, lambda sha: probed.append(sha) or False, locked="s3")
+        self.assertEqual((target["gated"], target["rev"]), (True, None))
+        self.assertIn("lock kept", target["why"])
+        self.assertEqual(probed, ["s5", "s4"])
+        self.assertEqual(botcore.plan_update(["tmux-og"], {"tmux-og": target}), ([], []))
+
+    def test_no_green_commit_newer_than_the_lock_holds(self):
+        target = self.pick([run("s5", "failure"), run("s1", "success")])
+        self.assertEqual((target["gated"], target["rev"]), (True, None))
+
+    def test_already_at_newest_holds(self):
+        target = self.pick([run("s5", "success")], locked="s5")
+        self.assertEqual((target["gated"], target["rev"]), (True, None))
+        self.assertIn("already at its newest", target["why"])
+
+    def test_lock_outside_the_page_makes_every_commit_a_candidate(self):
+        target = self.pick([run("s1", "success")], locked="old")
+        self.assertEqual(target["rev"], "s1")
+
+    def test_probe_is_capped(self):
+        probed = []
+        commits = [f"s{i}" for i in range(9, 0, -1)]
+        runs = [run(s, "success") for s in commits]
+        target = self.pick(runs, lambda sha: probed.append(sha) or sha == "s2", commits=commits)
+        self.assertIsNone(target["rev"])
+        self.assertEqual(len(probed), botcore.MAX_PROBES)
+        self.assertIn(f"newest {botcore.MAX_PROBES}", target["why"])
+
+    def test_commit_whose_runs_the_page_may_cut_is_not_green(self):
+        # s2's green run is the last on a truncated page; a red sibling may be on the next.
+        runs = [run("s4", "failure"), run("s3", "failure"), run("s2", "success")]
+        self.assertEqual(self.pick(runs, total_runs=4)["rev"], None)
+        self.assertEqual(self.pick(runs, total_runs=3)["rev"], "s2")
+
+    def test_upstream_without_push_ci_is_ungated(self):
+        target = self.pick([], total_runs=0)
+        self.assertEqual((target["gated"], target["rev"], target["newest"]), (False, None, "s5"))
+
+
+class PlanUpdateTest(unittest.TestCase):
+    def test_split(self):
+        targets = {
+            "held": botcore.Target(gated=True, rev=None, newest="n", why=""),
+            "moved": botcore.Target(gated=True, rev="r" * 40, newest="n", why=""),
+            "ungated": botcore.Target(gated=False, rev=None, newest="n", why=""),
+        }
+        update, overrides = botcore.plan_update(["held", "moved", "ungated", "third-party"], targets)
+        self.assertEqual(update, ["moved", "ungated", "third-party"])
+        self.assertEqual(overrides, [("moved", "r" * 40)])
+
+
+class ParseCacheGateTest(unittest.TestCase):
+    def test_valid(self):
+        doc = {"tmux-og": "https://lazytmux.cachix.org"}
+        self.assertEqual(botcore.parse_cache_gate(doc, ["tmux-og"]), doc)
+
+    def test_rejects(self):
+        for doc in (
+            [],
+            {"other": "https://x.cachix.org"},
+            {"tmux-og": "http://x.cachix.org"},
+            {"tmux-og": "https://x.cachix.org/path"},
+            {"tmux-og": ["https://x.cachix.org"]},
+        ):
+            with self.subTest(doc=doc), self.assertRaises(botcore.ConfigError):
+                botcore.parse_cache_gate(doc, ["tmux-og"])
+
+
 class PinsDocTest(unittest.TestCase):
     def test_drop_auto_pins(self):
         base = load("pins-base.json")

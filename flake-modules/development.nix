@@ -67,14 +67,16 @@
         # Merge unit tests for the pi managed-settings modelOverrides block.
         pi-model-overrides = import ../home/ai/pi/model-overrides-check.nix {inherit pkgs;};
 
-        # Unit tests of the flake-update bot's pin selection and failure-to-attr
-        # logic; the two cascade config files and flake.lock are copied in for the
-        # config test.
+        # Unit tests of the flake-update bot's input and pin selection and
+        # failure-to-attr logic; the cascade config files, cache-gate.json,
+        # lib/caches.nix and flake.lock are copied in for the config test.
         update-bot = pkgs.runCommand "update-bot-tests" {nativeBuildInputs = [pkgs.python3];} ''
           cp -r ${../scripts/update-bot} src
           chmod -R u+w src
           cp ${../.github/upstreams.json} src/upstreams.json
           cp ${../.github/consumers.json} src/consumers.json
+          cp ${../.github/cache-gate.json} src/cache-gate.json
+          cp ${../lib/caches.nix} src/caches.nix
           cp ${../flake.lock} src/flake.lock
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover src
           touch $out

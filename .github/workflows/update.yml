@@ -40,8 +40,8 @@ defaults:
 # rerun); and repository_dispatch upstream-updated from a producer whose input
 # this repo tracks.
 #
-# Narrow mode: prepare locks only the input that the announced source maps to in
-# .github/upstreams.json, then the same attempt gate and land path run. A narrow
+# Narrow mode: prepare considers only the input that the announced source maps
+# to in .github/upstreams.json, then the same attempt gate and land path run. A narrow
 # block fails the run (error annotation and the step summary) instead of touching
 # the update-blocked issue (the nightly retries and reports there). The allowlist
 # lives in .github/upstreams.json, which maps every noamsto/* app input this flake
@@ -57,8 +57,26 @@ defaults:
 # enter only via step env into update_bot.py select, which allowlists source
 # against .github/upstreams.json and shape-checks rev as 40 hex; only validated
 # values reach outputs, commands, the PR body or redispatch. Nothing from the
-# payload is checked out or used as a ref, and rev never pins anything (the
-# input always moves to its newest upstream).
+# payload is checked out or used as a ref, and rev never pins anything: it only
+# names the announcement in the notice and the PR body.
+#
+# App input selection (nightly and narrow alike, in prepare): an upstreams.json
+# input moves to the newest commit of its upstream branch, newer than its lock,
+# whose push-event Actions runs on that branch all completed green (any red,
+# cancelled or still-running push workflow holds the commit; only the newest 100
+# runs are read, so a commit with no run there, or whose runs that page may
+# cut, is not green). An input listed in
+# .github/cache-gate.json also needs packages.{x86_64-linux,aarch64-darwin}.default
+# of that commit in the named cache (`nix path-info --store`; at most four
+# candidates are probed), so a switch on either system substitutes instead of
+# building. An upstream with no push CI at all moves to its newest as before;
+# nixpkgs and third-party inputs are outside this rule and update to their
+# newest as before. No qualifying commit, or a
+# GitHub API error, keeps the lock and says why in the step summary. The pinned
+# rev comes only from GitHub's API for the allowlisted repo (its commit list,
+# so it is reachable from the branch, and its runs) and from narinfo in a cache
+# listed in lib/caches.nix; the probe evaluates upstream code with IFD and
+# accept-flake-config off, code the attempt jobs build anyway.
 #
 # Notify: after any run squash-merges on main, one repository_dispatch per
 # recipient. Recipients are the entries of .github/consumers.json (public, empty
@@ -115,6 +133,7 @@ jobs:
         if: ${{ steps.select.outputs.mode != 'skip' }}
         env:
           INPUT: ${{ steps.select.outputs.input }}
+          GH_TOKEN: ${{ github.token }}
         run: python3 scripts/update-bot/update_bot.py prepare --out "$RUNNER_TEMP/trees" ${INPUT:+--only "$INPUT"}
 
       - name: Upload combined tree
