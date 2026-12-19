@@ -223,7 +223,11 @@
 
     # agent-smith CC plugin engine (extractor/analyst/applier binaries); the
     # plugin itself is enabled via settings.json's extraKnownMarketplaces.
-    # No nixpkgs.follows: its CI pushes the package to dispatcher.cachix.org,
+    # Frozen (pins.json frozenInputs): the public repo is archived, and work
+    # continues in a private repo this public flake cannot fetch anonymously.
+    # Hosts get updates by overriding this input from the host flake
+    # (`nix-config.inputs.<name>.follows` a private input); keep the URL public.
+    # No nixpkgs.follows: the frozen rev's package is on dispatcher.cachix.org,
     # built against its own lock; following ours would fork the derivation.
     agent-smith.url = "github:noamsto/agent-smith";
 
@@ -247,9 +251,10 @@
     # Cross-engine agent hook router. One manifest of handlers renders into
     # Claude Code's, Codex's, Cursor's and Pi's native hook config in a single
     # `hookyard install` pass, owned by home/ai/hookyard.
+    # Frozen and overridden by the host flake, as agent-smith above.
     hookyard = {
       url = "github:noamsto/hookyard";
-      # No nixpkgs.follows: its CI pushes the package to dispatcher.cachix.org,
+      # No nixpkgs.follows: the frozen rev's package is on dispatcher.cachix.org,
       # built against its own lock; following ours would fork the derivation.
       # home-manager is check-only upstream; nothing here evaluates it, so without
       # this the lock carries a third home-manager revision and fetches another
@@ -268,6 +273,7 @@
     # Dispatcher agent fan-out harness: the crew bus, `dispatch`, the protocols,
     # and per-engine adapters for claude-code, codex and cursor. Extracted from
     # this repo's home/ai/claude-code/.
+    # Frozen and overridden by the host flake, as agent-smith above.
     # No nixpkgs.follows: following ours forks the derivation away from the
     # one its CI built, so every rebuild compiles it from source instead of
     # substituting from dispatcher.cachix.org.

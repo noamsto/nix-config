@@ -1,9 +1,6 @@
 {
   "noamsto/aegis-lock": "aegis-lock",
-  "noamsto/agent-smith": "agent-smith",
-  "noamsto/dispatcher": "dispatcher",
   "noamsto/forged": "forged",
-  "noamsto/hookyard": "hookyard",
   "noamsto/houston": "houston",
   "noamsto/jellarr": "jellarr",
   "noamsto/resolved": "resolved",
