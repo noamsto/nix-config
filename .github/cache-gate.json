@@ -1,5 +1,3 @@
 {
-  "dispatcher": "https://dispatcher.cachix.org",
-  "hookyard": "https://dispatcher.cachix.org",
   "tmux-og": "https://lazytmux.cachix.org"
 }

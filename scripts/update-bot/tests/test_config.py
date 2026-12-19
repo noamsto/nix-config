@@ -49,7 +49,7 @@ class ConfigTest(unittest.TestCase):
     def test_upstreams_are_root_inputs(self):
         lock = json.loads(lock_file().read_text())
         upstreams = botcore.parse_upstreams(json.loads(config_file("upstreams.json").read_text()))
-        self.assertEqual(len(upstreams), 12)
+        self.assertEqual(len(upstreams), 9)
         for source, name in upstreams.items():
             with self.subTest(input=name):
                 node = botcore._root_node(lock, name)
@@ -72,7 +72,7 @@ class ConfigTest(unittest.TestCase):
         gate = botcore.parse_cache_gate(
             json.loads(config_file("cache-gate.json").read_text()), upstreams.values()
         )
-        self.assertEqual(gate["dispatcher"], "https://dispatcher.cachix.org")
+        self.assertEqual(gate["tmux-og"], "https://lazytmux.cachix.org")
         caches = config_file("caches.nix").read_text()
         for name, cache in gate.items():
             with self.subTest(input=name):

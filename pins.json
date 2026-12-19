@@ -1,5 +1,9 @@
 {
-  "frozenInputs": [],
+  "frozenInputs": [
+    "agent-smith",
+    "dispatcher",
+    "hookyard"
+  ],
   "pins": [
     {
       "attr": "hadolint",
