@@ -227,8 +227,8 @@
     # continues in a private repo this public flake cannot fetch anonymously.
     # Hosts get updates by overriding this input from the host flake
     # (`nix-config.inputs.<name>.follows` a private input); keep the URL public.
-    # No nixpkgs.follows: the frozen rev's package is on dispatcher.cachix.org,
-    # built against its own lock; following ours would fork the derivation.
+    # No nixpkgs.follows: the frozen rev's package is cached as built against
+    # its own lock; following ours would fork the derivation.
     agent-smith.url = "github:noamsto/agent-smith";
 
     # resolved CC plugin binary; the plugin itself is enabled via settings.json's
@@ -254,8 +254,8 @@
     # Frozen and overridden by the host flake, as agent-smith above.
     hookyard = {
       url = "github:noamsto/hookyard";
-      # No nixpkgs.follows: the frozen rev's package is on dispatcher.cachix.org,
-      # built against its own lock; following ours would fork the derivation.
+      # No nixpkgs.follows: the frozen rev's package is cached as built against
+      # its own lock; following ours would fork the derivation.
       # home-manager is check-only upstream; nothing here evaluates it, so without
       # this the lock carries a third home-manager revision and fetches another
       # tree on every update.
