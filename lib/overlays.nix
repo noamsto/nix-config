@@ -44,10 +44,15 @@ inputs: [
 
   # Upstream's flake only exposes Linux packages, so indexing it by a darwin
   # system would fail; macOS repackages the release zip instead.
+  # Upstream's package lacks SQLite since it started linking it.
   (final: _: {
     ytm-rs =
       if final.stdenv.hostPlatform.isLinux
-      then inputs.ytm-rs.packages.${final.stdenv.hostPlatform.system}.ytm-rs
+      then
+        inputs.ytm-rs.packages.${final.stdenv.hostPlatform.system}.ytm-rs.overrideAttrs (old: {
+          buildInputs = (old.buildInputs or []) ++ [final.sqlite];
+          nativeBuildInputs = (old.nativeBuildInputs or []) ++ [final.pkg-config];
+        })
       else final.callPackage ../packages/ytm-rs-macos.nix {};
   })
 
