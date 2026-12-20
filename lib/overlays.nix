@@ -52,6 +52,8 @@ inputs: [
         inputs.ytm-rs.packages.${final.stdenv.hostPlatform.system}.ytm-rs.overrideAttrs (old: {
           buildInputs = (old.buildInputs or []) ++ [final.sqlite];
           nativeBuildInputs = (old.nativeBuildInputs or []) ++ [final.pkg-config];
+          # The test resolves a hostname, which the Nix sandbox cannot.
+          checkFlags = (old.checkFlags or []) ++ ["--skip=sources::tests::the_proxys_own_name_may_lead_home"];
         })
       else final.callPackage ../packages/ytm-rs-macos.nix {};
   })
