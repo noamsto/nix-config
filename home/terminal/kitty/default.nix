@@ -234,13 +234,11 @@ in {
       # per-user profile bin — otherwise `tmux` isn't found and the window closes
       # on launch. The profile path resolves the lazytmux-wrapped tmux.
       shell = let
-        checkout = lib.escapeShellArg osConfig.nix-config.checkoutPath;
-        # The fish command is escaped as one argument, so the path's own
-        # quoting nests safely inside it.
+        # The fish command is escaped as one argument; fish expands `~` in `-c ~`.
         fishCmd =
           if pkgs.stdenv.hostPlatform.isDarwin
-          then "set -gx PATH /etc/profiles/per-user/${config.home.username}/bin $PATH; tmux attach -t nix-config || tmux new -As nix-config -c ${checkout}"
-          else "systemctl --user start tmux-startup.service && TMUX_TMPDIR=/run/user/$(id -u) tmux attach -t nix-config || TMUX_TMPDIR=/run/user/$(id -u) tmux new -As nix-config -c ${checkout}";
+          then "set -gx PATH /etc/profiles/per-user/${config.home.username}/bin $PATH; tmux attach -t home || tmux new -As home -c ~"
+          else "systemctl --user start tmux-startup.service && TMUX_TMPDIR=/run/user/$(id -u) tmux attach -t home || TMUX_TMPDIR=/run/user/$(id -u) tmux new -As home -c ~";
       in "${pkgs.fish}/bin/fish -l -c ${lib.escapeShellArg fishCmd}";
     };
 
