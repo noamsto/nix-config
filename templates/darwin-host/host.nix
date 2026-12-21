@@ -19,6 +19,10 @@
   desktop.mode = "none";
   machine.type = "laptop";
 
+  # Hebrew/RTL inside tmux: fish sends the bidi mode on every prompt and
+  # tmux-og lays the pane out itself. No kitty-bidi fork needed.
+  nix-config.terminal.bidiShell.enable = true;
+
   # Optional path overrides (both default to "/Users/${config.username}/nix-config"):
   # - `flakePath` sets NH_FLAKE for `nh darwin switch`
   # - `nix-config.checkoutPath` is where home/ai/ links editable config files from
@@ -100,6 +104,8 @@
     # GUI applications (Developer ID-signed under /Applications so macOS TCC
     # permissions survive upgrades).
     casks = [
+      # Stock kitty: theme-apply-macos switches its colours via `kitty @`.
+      "kitty"
       # "1password"
       # "firefox"
     ];
