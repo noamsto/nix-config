@@ -80,6 +80,11 @@ in {
     # lib/overlays.nix is a list; `nix flake check` wants a single overlay function.
     overlays.default = lib.composeManyExtensions (import ../lib/overlays.nix inputs);
 
+    templates.darwin-host = {
+      path = ../templates/darwin-host;
+      description = "Standalone nix-darwin host flake consuming noamsto/nix-config";
+    };
+
     lib = {
       caches = import ../lib/caches.nix;
       homeAliases = import ../lib/home-aliases.nix {inherit lib;};
