@@ -44,10 +44,17 @@ inputs: [
 
   # Upstream's flake only exposes Linux packages, so indexing it by a darwin
   # system would fail; macOS repackages the release zip instead.
+  # Upstream's package doesn't include SQLite in its build inputs, so the Linux link fails without it.
   (final: _: {
     ytm-rs =
       if final.stdenv.hostPlatform.isLinux
-      then inputs.ytm-rs.packages.${final.stdenv.hostPlatform.system}.ytm-rs
+      then
+        inputs.ytm-rs.packages.${final.stdenv.hostPlatform.system}.ytm-rs.overrideAttrs (old: {
+          buildInputs = (old.buildInputs or []) ++ [final.sqlite];
+          nativeBuildInputs = (old.nativeBuildInputs or []) ++ [final.pkg-config];
+          # The test resolves a hostname, which the Nix sandbox cannot.
+          checkFlags = (old.checkFlags or []) ++ ["--skip=sources::tests::the_proxys_own_name_may_lead_home"];
+        })
       else final.callPackage ../packages/ytm-rs-macos.nix {};
   })
 
