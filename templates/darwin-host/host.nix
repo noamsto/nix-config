@@ -20,7 +20,7 @@
   machine.type = "laptop";
 
   # Hebrew/RTL inside tmux: fish sends the bidi mode on every prompt and
-  # tmux-og lays the pane out itself. No kitty-bidi fork needed.
+  # tmux-og lays the pane out.
   nix-config.terminal.bidiShell.enable = true;
 
   # Optional path overrides (both default to "/Users/${config.username}/nix-config"):
