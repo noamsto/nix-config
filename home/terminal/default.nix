@@ -23,7 +23,8 @@
   # triggers infinite recursion (pkgs is resolved inside the module fixpoint).
   # Linux-only effects are gated below via mkIf, and inside ./foot itself.
   imports = [
-    (applyKeyed ./tmux.nix)
+    inputs.tmux-og.homeManagerModules.default
+    ./tmux.nix
     ./foot
     (applyKeyed ./kitty)
     ./fish

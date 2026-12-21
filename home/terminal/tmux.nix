@@ -1,10 +1,8 @@
-{inputs, ...}: {
+{
   lib,
   pkgs,
   ...
 }: {
-  imports = [inputs.tmux-og.homeManagerModules.default];
-
   # Cross-platform: the module gates its Linux systemd / darwin launchd internals.
   programs.tmux-og = {
     enable = true;

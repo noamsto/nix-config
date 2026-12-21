@@ -1,4 +1,8 @@
-{applyKeyed, ...}: {
+{
+  applyKeyed,
+  inputs,
+  ...
+}: {
   lib,
   pkgs,
   osConfig,
@@ -13,7 +17,8 @@
     (applyKeyed ./terminal/kitty)
     ./terminal/fish
     ./terminal/starship.nix
-    (applyKeyed ./terminal/tmux.nix)
+    inputs.tmux-og.homeManagerModules.default
+    ./terminal/tmux.nix
     (applyKeyed ./nvim)
     ./checkout-check.nix
   ];
