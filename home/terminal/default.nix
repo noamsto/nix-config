@@ -8,9 +8,7 @@
   osConfig,
   pkgs,
   ...
-}: let
-  isServer = osConfig.machine.type == "server";
-in {
+}: {
   home = {
     sessionPath = ["$HOME/.local/bin"];
     packages = [pkgs.wtc];
@@ -25,7 +23,7 @@ in {
   # triggers infinite recursion (pkgs is resolved inside the module fixpoint).
   # Linux-only effects are gated below via mkIf, and inside ./foot itself.
   imports = [
-    inputs.tmux-og.homeManagerModules.default
+    (applyKeyed ./tmux.nix)
     ./foot
     (applyKeyed ./kitty)
     ./fish
@@ -35,17 +33,9 @@ in {
     ./btop.nix
     ./lazydocker.nix
     ./halo.nix
+    ./starship.nix
   ];
-  # Cross-platform: the module gates its Linux systemd / darwin launchd internals.
   programs.tmux-og = {
-    enable = true;
-    # macOS: use the otherwise-unused § key (left of 1 on Mac ISO keyboards) as
-    # prefix. Linux keeps the lazytmux default (backtick).
-    prefix = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin "§";
-    # macOS: launchd-started tmux servers capture a stale $SHELL (/bin/zsh), so
-    # panes open in zsh even though the account shell is fish. Pin default-shell.
-    # Linux propagates the login shell fine, so leave it at the default there.
-    defaultShell = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin (lib.getExe pkgs.fish);
     worktrunk.enable = true;
     # Consolidate every repo's worktrees under one external root instead of a
     # visible `<repo>-worktrees` sibling that doubles up the git folder listing.
@@ -214,201 +204,5 @@ in {
         ];
       };
     };
-
-    starship = {
-      enable = true;
-      enableFishIntegration = true;
-      settings = lib.mkMerge [
-        {
-          add_newline = false;
-
-          palette = "catppuccin_mocha";
-
-          # Minimal format - only what matters
-          format = lib.concatStrings (
-            [
-              "$nix_shell"
-              "$direnv"
-              "$directory"
-              "\${custom.git_branch_smart}"
-              "\${custom.git_wt}"
-              "$git_status"
-              "$python"
-              "$cmd_duration"
-              "$line_break"
-            ]
-            ++ lib.optional config.terminal.kittyBidi.prompt "\${env_var.KITTY_BIDI_LRM}"
-            ++ ["$character"]
-            ++ lib.optional config.terminal.kittyBidi.prompt "\${env_var.KITTY_BIDI_FSI}"
-          );
-
-          nix_shell = {
-            format = "[❄ $state]($style) ";
-            style = "bold blue";
-          };
-
-          direnv = {
-            disabled = false;
-            format = "[$loaded]($style) ";
-            style = "bold teal";
-            loaded_msg = "📂";
-            unloaded_msg = "";
-            allowed_msg = "";
-            not_allowed_msg = "📂!";
-            denied_msg = "";
-          };
-
-          directory = {
-            truncation_length = 4;
-            truncate_to_repo = true;
-            fish_style_pwd_dir_length = 1;
-            style = "bold sapphire";
-            repo_root_style = "bold mauve";
-            repo_root_format = "[$before_root_path]($before_repo_root_style)[$repo_root]($repo_root_style)[$path]($style) ";
-          };
-
-          git_branch.disabled = true;
-
-          custom.git_branch_smart = {
-            disabled = false;
-            command = ''
-              set icon \ue725 # nerd: nf-dev-git_branch
-              set branch (git branch --show-current 2>/dev/null)
-              or exit 1
-              test -z "$branch"; and exit 1
-              set wt_dir (basename (git rev-parse --show-toplevel 2>/dev/null))
-              set normalized (string replace -a '/' '-' -- $branch)
-              if test "$normalized" = "$wt_dir"
-                echo "$icon"
-              else
-                echo "$icon $branch"
-              end
-            '';
-            when = "git rev-parse --is-inside-work-tree 2>/dev/null";
-            shell = ["fish" "--no-config"];
-            style = "bold lavender";
-            format = "[$output]($style) ";
-          };
-
-          custom.git_wt = {
-            disabled = false;
-            command = "echo '🌳'";
-            when = "test -f .git";
-            shell = ["fish" "--no-config"];
-            style = "bold lavender";
-            format = "[$output]($style) ";
-          };
-
-          git_status = {
-            format = "[$all_status$ahead_behind]($style) ";
-            style = "bold red";
-            conflicted = "!";
-            ahead = "⇡";
-            behind = "⇣";
-            diverged = "⇕";
-            up_to_date = "";
-            stashed = "≡";
-          };
-
-          python = {
-            format = "[🐍 $version( \\($virtualenv\\))]($style) ";
-            style = "bold yellow";
-            detect_extensions = [];
-          };
-
-          cmd_duration = {
-            min_time = 2000;
-            style = "bold peach";
-          };
-
-          character = {
-            success_symbol = "[󰈺](bold green)";
-            error_symbol = "[󰈺](bold red)";
-            vimcmd_symbol = "[](bold blue)";
-            vimcmd_visual_symbol = "[](bold peach)";
-            vimcmd_replace_one_symbol = "[](bold orange)";
-          };
-
-          # Catppuccin Latte palette (light theme) - WCAG AA compliant modifications
-          palettes.catppuccin_latte = {
-            base = "#eff1f5";
-            blue = "#1e66f5";
-            crust = "#dce0e8";
-            flamingo = "#b84545"; # Darkened for 4.8:1 contrast
-            green = "#358023"; # Darkened for 4.5:1 contrast
-            lavender = "#4a5fc9"; # Darkened for 4.7:1 contrast
-            mantle = "#e6e9ef";
-            maroon = "#e64553";
-            mauve = "#8839ef";
-            overlay0 = "#9ca0b0";
-            overlay1 = "#8c8fa1";
-            overlay2 = "#7c7f93";
-            peach = "#c24b00"; # Darkened for 4.6:1 contrast
-            pink = "#b84a9e"; # Darkened for 4.6:1 contrast
-            red = "#d20f39";
-            rosewater = "#a85847"; # Darkened for 4.7:1 contrast
-            sapphire = "#0d7489"; # Darkened for 4.8:1 contrast
-            sky = "#0077a3"; # Darkened for 4.5:1 contrast
-            subtext0 = "#6c6f85";
-            subtext1 = "#5c5f77";
-            surface0 = "#ccd0da";
-            surface1 = "#bcc0cc";
-            surface2 = "#acb0be";
-            teal = "#127275"; # Darkened for 4.5:1 contrast
-            text = "#4c4f69";
-            yellow = "#996b00"; # Darkened for 4.7:1 contrast
-          };
-
-          # Catppuccin Mocha palette (dark theme)
-          palettes.catppuccin_mocha = {
-            base = "#1e1e2e";
-            blue = "#89b4fa";
-            crust = "#11111b";
-            flamingo = "#f2cdcd";
-            green = "#a6e3a1";
-            lavender = "#b4befe";
-            mantle = "#181825";
-            maroon = "#eba0ac";
-            mauve = "#cba6f7";
-            overlay0 = "#6c7086";
-            overlay1 = "#7f849c";
-            overlay2 = "#9399b2";
-            peach = "#fab387";
-            pink = "#f5c2e7";
-            red = "#f38ba8";
-            rosewater = "#f5e0dc";
-            sapphire = "#74c7ec";
-            sky = "#89dceb";
-            subtext0 = "#a6adc8";
-            subtext1 = "#bac2de";
-            surface0 = "#313244";
-            surface1 = "#45475a";
-            surface2 = "#585b70";
-            teal = "#94e2d5";
-            text = "#cdd6f4";
-            yellow = "#f9e2af";
-          };
-        }
-        (lib.mkIf
-          isServer
-          {
-            # Server-specific overrides
-            username.show_always = true;
-            hostname.ssh_only = false;
-          })
-        (lib.mkIf config.terminal.kittyBidi.prompt {
-          env_var.KITTY_BIDI_LRM = {
-            variable = "KITTY_BIDI_LRM";
-            format = "$env_value";
-          };
-          env_var.KITTY_BIDI_FSI = {
-            variable = "KITTY_BIDI_FSI";
-            format = "$env_value";
-          };
-        })
-      ];
-    };
-
-    bat.enable = true;
   };
 }

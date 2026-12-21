@@ -25,7 +25,8 @@
 
   # Optional path overrides (both default to "/Users/${config.username}/nix-config"):
   # - `flakePath` sets NH_FLAKE for `nh darwin switch`
-  # - `nix-config.checkoutPath` is where home/ai/ links editable config files from
+  # - `nix-config.checkoutPath` is the local clone nvim links its harper
+  #   dictionary from (see README.md)
   # flakePath = "/Users/${config.username}/path/to/this-flake";
   # nix-config.checkoutPath = "/Users/${config.username}/path/to/nix-config";
 
@@ -44,10 +45,7 @@
     shell = pkgs.fish;
   };
 
-  # AI tooling:
-  # - `deja-vu` is enabled automatically via darwinModules.home -> home/ai/deja-vu.
-  # - `priors` is kept off here (its import path is not ready yet).
-  # - `agentDashboard.enable` (houston) defaults to false.
+  # `priors` (shared AI memory store) is part of the opt-in AI group; keep it off.
   priors.enable = false;
 
   # Declarative Homebrew via nix-homebrew (Apple Silicon prefix /opt/homebrew).
@@ -106,6 +104,10 @@
     casks = [
       # Stock kitty: theme-apply-macos switches its colours via `kitty @`.
       "kitty"
+      # Tiling window manager; its config files come from nix-config.omniwm
+      # below. Needs Accessibility, and "Displays have separate Spaces"
+      # (System Settings > Desktop & Dock; applies after a logout/login).
+      "omniwm"
       # "1password"
       # "firefox"
     ];
@@ -152,19 +154,10 @@
     primaryUser = config.username;
   };
 
-  # Embedded Home Manager (`darwinModules.home` already imports
-  # `nix-config.homeModules.default`, which includes `home/ai/`).
-  # Toggle individual AI modules that expose a Home Manager enable option below
-  # (requires `lib.mkForce false` because `home/ai/` sets `enable = true`).
-  # See README.md for which tools in `home/ai/` cannot be turned off alone.
+  # Embedded Home Manager: `darwinModules.homeBasics` imports the minimal
+  # `nix-config.homeModules.basics` profile. Add heavier groups later (see
+  # README.md, "Adding more later").
   home-manager.users.${config.username} = {
-    # programs.claude-code.enable = lib.mkForce false;
-    # programs.agent-smith.enable = lib.mkForce false;
-    # programs.resolved.enable = lib.mkForce false;
-    # programs.mcp.enable = lib.mkForce false;
-    # programs.dispatcher = {
-    #   enable = lib.mkForce false;
-    #   agentBrowser.package = lib.mkForce null;
-    # };
+    nix-config.omniwm.enable = true;
   };
 }
