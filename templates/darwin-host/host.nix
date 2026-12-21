@@ -1,5 +1,6 @@
 {
   config,
+  host,
   inputs,
   lib,
   pkgs,
@@ -9,9 +10,10 @@
     inputs.nix-homebrew.darwinModules.nix-homebrew
   ];
 
-  # Identity placeholders — replace every CHANGEME before your first switch.
+  # Identity placeholders — replace every CHANGEME before your first switch
+  # (`host` is defined in flake.nix so darwinConfigurations and hostname match).
   username = "CHANGEME";
-  hostname = "CHANGEME";
+  hostname = host;
   email = "CHANGEME@example.com";
 
   desktop.mode = "none";
@@ -109,17 +111,22 @@
   # every switch. Best effort: never abort activation over a missing app or a
   # brew hiccup.
   system.activationScripts.postActivation.text = let
-    inherit (config.homebrew) prefix;
+    brew = lib.escapeShellArg "${config.homebrew.prefix}/bin/brew";
     user = lib.escapeShellArg config.username;
     xdgConfigHome = lib.escapeShellArg config.homebrew.onActivation.extraEnv.XDG_CONFIG_HOME;
     caskNames = lib.escapeShellArgs (map (c: c.name) config.homebrew.casks);
   in
     lib.optionalString (config.homebrew.casks != []) ''
       if cask_apps=$(sudo --user=${user} --set-home env HOMEBREW_NO_AUTO_UPDATE=1 XDG_CONFIG_HOME=${xdgConfigHome} \
-        ${prefix}/bin/brew info --cask --json=v2 ${caskNames} \
+        ${brew} info --cask --json=v2 -- ${caskNames} \
         | ${pkgs.jq}/bin/jq -r '.casks[].artifacts[] | objects | .app // empty | .[] | strings'); then
         printf '%s\n' "$cask_apps" | while IFS= read -r app; do
-          [ -n "$app" ] && [ -d "/Applications/$app" ] && [ ! -L "/Applications/$app" ] || continue
+          case "$app" in
+            "" | . | .. | */*) continue ;;
+            *.app) ;;
+            *) continue ;;
+          esac
+          [ -d "/Applications/$app" ] && [ ! -L "/Applications/$app" ] || continue
           /usr/bin/xattr -drs com.apple.quarantine "/Applications/$app" 2>/dev/null \
             || echo >&2 "warning: could not clear quarantine on $app"
         done

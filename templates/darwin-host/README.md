@@ -13,8 +13,8 @@ consuming [`github:noamsto/nix-config`](https://github.com/noamsto/nix-config).
    nix flake init -t github:noamsto/nix-config#darwin-host
    ```
 3. Replace every `CHANGEME` placeholder in `flake.nix` and `host.nix`:
-   - Set `host` in `flake.nix` and `hostname` in `host.nix` to the same name
-     (matching `scutil --get LocalHostName` lets bare `nh darwin switch .`
+   - Set `host` in `flake.nix` (it is passed into `host.nix` as `hostname`;
+     matching `scutil --get LocalHostName` lets bare `nh darwin switch .`
      auto-select the host).
    - Set `username` and `email` in `host.nix`, and check `uid` against `id -u`
      on the target Mac.
@@ -24,12 +24,15 @@ consuming [`github:noamsto/nix-config`](https://github.com/noamsto/nix-config).
    - Stage the files so Nix sees them (`git add .`).
 4. Run the first switch (before `darwin-rebuild` and `nh` are on `PATH`):
    ```sh
-   sudo nix run nix-darwin -- switch --flake .#<host> --option accept-flake-config true
+   sudo nix run --inputs-from . nix-darwin -- switch --flake .#<host> --option accept-flake-config true
    ```
-   Passing `--option accept-flake-config true` lets the first build use the
+   `--inputs-from .` pins `nix-darwin` to the flake's own lock, and
+   `--option accept-flake-config true` lets the first build use the
    substituters in `flake.nix:nixConfig` before `determinateNix.customSettings`
    takes effect.
-5. For every switch after bootstrap, use `nh` (or `just switch`):
+5. For every switch after bootstrap, use `nh` (or `just switch` outside tmux,
+   since `just` runs under `sh` and bypasses the fish `nh` wrapper that hands
+   off to Kitty for macOS app-data grants):
    ```sh
    nh darwin switch .
    ```

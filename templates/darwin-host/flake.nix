@@ -11,11 +11,12 @@
       systems = ["aarch64-darwin"];
 
       flake = let
-        # Set to match `hostname` in host.nix (and `scutil --get LocalHostName`
-        # so bare `nh darwin switch .` auto-detects the host).
+        # Set to your Mac's hostname (match `scutil --get LocalHostName` so
+        # bare `nh darwin switch .` auto-detects the host). Passed into
+        # host.nix via specialArgs so `hostname` stays in sync.
         host = "CHANGEME";
         darwinHost = nix-darwin.lib.darwinSystem {
-          specialArgs = {inherit inputs;};
+          specialArgs = {inherit inputs host;};
           modules = [
             nix-config.darwinModules.options
             nix-config.darwinModules.default
