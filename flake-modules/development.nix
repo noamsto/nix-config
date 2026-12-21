@@ -206,6 +206,10 @@
         # Runs the darwin deploy and rollback scripts against a fake profile tree.
         darwin-agent-deploy-scripts = import ../darwin/agent-deploy-scripts-check.nix {inherit pkgs;};
 
+        # Instantiates templates/darwin-host against this checkout and evaluates
+        # its aarch64-darwin system and homeConfigurations drvPaths (eval only).
+        darwin-host-template-eval = import ../templates/darwin-host-eval-check.nix {inherit inputs pkgs;};
+
         # The activated pi managed settings still carry compaction.modelOverrides.
         pi-settings-activation = let
           inherit (inputs.self.nixosConfigurations.example) config;

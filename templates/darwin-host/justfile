@@ -1,0 +1,18 @@
+default:
+    @just --list
+
+# Switch this Mac to the flake configuration
+switch:
+    nh darwin switch .
+
+# Build the flake configuration without activating it
+build:
+    nh darwin build .
+
+# Update flake.lock inputs (pass input names to update a subset)
+update *inputs:
+    nix flake update {{inputs}}
+
+# Validate the flake
+check:
+    nix flake check

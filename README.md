@@ -20,6 +20,7 @@ Supported systems: `x86_64-linux`, `aarch64-linux` (Raspberry Pi) and
 | `lib` | `caches`, `homeAliases`, `files` |
 | `packages` | `deja-vu`, `gh-repo-defaults`, `linear-cli`, `pi-bolt`, `pi-bolt-compiled`, `pi-lens`, `pi-vim`, `pi-web-access`, `rpiv-todo` on all systems; `claude-squad`, `halo-wlan0-suspend-repro`, `sherpa-dictate` on Linux only; `airconnect` on `x86_64-linux` only |
 | `nixosConfigurations` | `example`, `example-desktop` (Hyprland laptop, eval only), `example-rpi4` (aarch64-linux Raspberry Pi 4) |
+| `templates` | `darwin-host` (standalone `aarch64-darwin` host flake) |
 | `checks`, `formatter`, `devShells` | per system, defined in `flake-modules/development.nix` |
 
 Modules are assembled in `flake-modules/exports.nix`; packages in
@@ -70,6 +71,21 @@ complete, evaluable reference.
   `nix-config.wallpapers.default` (image for hyprpaper; falls back to a nixos-artwork wallpaper) and
   `nix-config.wallpapers.directory` (images linked as `~/Pictures/Wallpapers`;
   `null` links nothing).
+
+### A second host flake
+
+To set up a standalone Apple Silicon Mac in its own private repository,
+initialize from the `darwin-host` template:
+
+```fish
+nix flake init -t github:noamsto/nix-config#darwin-host
+```
+
+It scaffolds a minimal `aarch64-darwin` flake (`flake.nix`, `host.nix`,
+`justfile`, `README.md`) wired to `darwinModules.{options,default,home}`,
+`lib.homeAliases`, and Homebrew via `nix-homebrew`, with `CHANGEME`
+placeholders and no secrets backend. See `templates/darwin-host/README.md` for
+the fresh-Mac bootstrap steps.
 
 ## Raspberry Pi
 
