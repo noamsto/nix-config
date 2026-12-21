@@ -40,7 +40,9 @@ consuming [`github:noamsto/nix-config`](https://github.com/noamsto/nix-config).
 ## Homebrew
 
 GUI applications belong in `homebrew.casks` in `host.nix`; keep CLI tools in
-Nix.
+Nix. The template installs stock kitty, which the macOS theme agent updates on
+light/dark changes; any terminal works with tmux-og's bidi layout as long as its
+own bidi reordering is off.
 
 - `brew upgrade` still works by hand whenever you want to run it directly.
 - Each switch also runs `brew bundle` and upgrades installed formulae and casks
