@@ -60,6 +60,7 @@ in {
     # the system must import `options`.
     homeModules = {
       default = applyKeyed ../home/profile.nix;
+      basics = applyKeyed ../home/basics.nix;
       ai = applyKeyed ../home/ai;
       git = ../home/git;
       nvim = applyKeyed ../home/nvim;
@@ -75,6 +76,7 @@ in {
       overlays = applyKeyed ../overlays;
       base = applyKeyed ../darwin/base.nix;
       home = applyKeyed ../darwin/home.nix;
+      homeBasics = applyKeyed ../darwin/home-basics.nix;
     };
 
     # lib/overlays.nix is a list; `nix flake check` wants a single overlay function.

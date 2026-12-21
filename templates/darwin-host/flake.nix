@@ -20,7 +20,7 @@
           modules = [
             nix-config.darwinModules.options
             nix-config.darwinModules.default
-            nix-config.darwinModules.home
+            nix-config.darwinModules.homeBasics
             ./host.nix
           ];
         };

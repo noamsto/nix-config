@@ -55,7 +55,19 @@
     modules = [{homebrew.casks = ["firefox"];}];
   };
 
+  hmCfg = cfg.home-manager.users.${cfg.username};
+
   cases = {
+    "basics: kitty, fish, starship, tmux-og, nvim are enabled" =
+      hmCfg.programs.kitty.enable
+      && hmCfg.programs.fish.enable
+      && hmCfg.programs.starship.enable
+      && hmCfg.programs.tmux-og.enable
+      && hmCfg.programs.neovim.enable;
+    "basics: omniwm config files are installed" =
+      hmCfg.nix-config.omniwm.enable
+      && lib.hasInfix "omniwm/settings.luau" (noCtx hmCfg.home.activation.omniwmSettings.data);
+    "basics: no AI tooling" = !(hmCfg.programs.claude-code.enable or false) && !(hmCfg.programs.dispatcher.enable or false);
     "exposes one darwinConfiguration" = builtins.length hostNames == 1;
     "toplevel drvPath evaluates" = lib.hasSuffix ".drv" (noCtx cfg.system.build.toplevel.drvPath);
     "homeConfigurations alias exists" = templateOutputs.homeConfigurations ? ${hmAliasName};
