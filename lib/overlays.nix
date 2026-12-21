@@ -44,7 +44,7 @@ inputs: [
 
   # Upstream's flake only exposes Linux packages, so indexing it by a darwin
   # system would fail; macOS repackages the release zip instead.
-  # Upstream's package lacks SQLite since it started linking it.
+  # Upstream's package doesn't include SQLite in its build inputs, so the Linux link fails without it.
   (final: _: {
     ytm-rs =
       if final.stdenv.hostPlatform.isLinux
