@@ -78,7 +78,20 @@
   };
 
   inputs = {
-    nix-config.url = "github:noamsto/nix-config";
+    nix-config = {
+      url = "github:noamsto/nix-config";
+      # nix-config freezes its public dispatcher, hookyard and agent-smith
+      # inputs. To track newer sources (needs a read-only access token in
+      # nix's `access-tokens` for non-public sources), declare those inputs
+      # below and point nix-config's copies at them:
+      # inputs.dispatcher.follows = "dispatcher";
+      # inputs.hookyard.follows = "hookyard";
+      # inputs.agent-smith.follows = "agent-smith";
+    };
+
+    # dispatcher.url = "github:OWNER/dispatcher";
+    # hookyard.url = "github:OWNER/hookyard";
+    # agent-smith.url = "github:OWNER/agent-smith";
 
     # Follow nix-config's locked inputs so binary caches hit.
     nixpkgs.follows = "nix-config/nixpkgs";
