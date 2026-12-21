@@ -87,8 +87,9 @@ in {
     # agent runs under a Nix-store bash that macOS privacy prompts would charge.
     startupSession = {
       enable = pkgs.stdenv.hostPlatform.isLinux;
-      name = "nix-config";
-      directory = osConfig.nix-config.checkoutPath;
+      name = "home";
+      directory = "~";
+      openPicker = true;
       terminal.emulator = "kitty";
       # A serverMode host is reached over ssh with no graphical login, so the
       # default graphical-session.target gating never fires and no tmux server
