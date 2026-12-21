@@ -3,7 +3,6 @@
   inputs,
   ...
 }: {
-  lib,
   pkgs,
   osConfig,
   ...
@@ -33,7 +32,6 @@
   };
 
   programs = {
-    bat.enable = true;
     home-manager.enable = true;
   };
 }
