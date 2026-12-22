@@ -36,7 +36,8 @@ in {
 
     # Apps opened from Finder or a launch agent don't go through the CLI
     # wrapper, and setting the variable inside the bundle would break its
-    # signature.
+    # signature. Best effort: launchd does not order this before Tern's own
+    # login agent, so only the seeded setting covers that start.
     launchd.agents.tern-env = lib.mkIf isDarwin {
       enable = true;
       config = {
