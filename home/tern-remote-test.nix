@@ -66,6 +66,9 @@ in
 
       unit = "/home/alice/.config/systemd/user/tern-remote.service"
       keys = "/home/alice/.config/tern/authorized_keys"
+      tailnet6 = "fd7a:115c:a1e0::1"
+      lan6 = "2001:db8:1::1"
+      trusted6 = "2001:db8:3::1"
       flags = "remote serve --user --relay none --no-stun --no-portmap"
 
 
@@ -78,9 +81,9 @@ in
           return sorted((line.split()[0], line.split()[4]) for line in out.splitlines())
 
 
-      def wait_listening(address):
-          host.wait_until_succeeds(f"ss -Hlnu | grep -F '{address}:8376'", timeout=60)
-          assert listeners() == [("udp", f"{address}:8376")], listeners()
+      def wait_listening():
+          host.wait_until_succeeds("ss -Hlnu | grep -F '*:8376'", timeout=60)
+          assert listeners() == [("udp", "*:8376")], listeners()
 
 
       def show(prop):
@@ -106,33 +109,38 @@ in
           return next(line for line in doctor(address).splitlines() if " auth " in line)
 
 
-      def refused():
-          out = host.succeed("iptables -nvxL nixos-fw | grep 'dpt:8376' | grep log-refuse")
+      def refused(ipt):
+          out = host.succeed(f"{ipt} -nvxL nixos-fw | grep 'dpt:8376' | grep log-refuse")
           return int(out.split()[0])
+
+
+      def check_refused(ipt, address):
+          before = refused(ipt)
+          assert "ok   auth" not in doctor(address)
+          assert refused(ipt) > before
 
 
       start_all()
       host.wait_for_unit("multi-user.target")
       peer.wait_for_unit("multi-user.target")
 
-      with subtest("waits for Tailscale without listening"):
-          host.wait_until_succeeds(alice("systemctl --user is-active tern-remote.service"))
-          assert listeners() == [], listeners()
-
-      with subtest("listens on the tailnet address only"):
-          host.succeed("ip link set eth2 down && ip link set eth2 name tailscale0")
-          host.succeed("ip link set tailscale0 up && ip addr add 100.64.0.1/24 dev tailscale0")
-          wait_listening("100.64.0.1")
+      with subtest("runs before Tailscale is up, with the private flags"):
+          wait_listening()
           check_private()
 
+      host.succeed("ip link set eth2 down && ip link set eth2 name tailscale0")
+      host.succeed("ip link set tailscale0 up && ip addr add 100.64.0.1/24 dev tailscale0")
+      host.succeed(f"ip addr add {tailnet6}/64 dev tailscale0 nodad")
+      peer.succeed("ip addr add fd7a:115c:a1e0::9/64 dev eth2 nodad")
+
       with subtest("the firewall opens the port on tailscale0 only"):
-          rules = host.succeed("iptables-save | grep 'dport 8376'").splitlines()
-          print(rules)
-          assert [r for r in rules if "accept" in r] == [
-              "-A nixos-fw -i lo -p udp -m udp --dport 8376 -j nixos-fw-accept",
-              "-A nixos-fw -i tailscale0 -p udp -m udp --dport 8376 -j nixos-fw-accept",
-          ], rules
-          assert "! -i tailscale0" in rules[1] and "log-refuse" in rules[1], rules
+          for ipt in ["iptables", "ip6tables"]:
+              rules = host.succeed(f"{ipt}-save | grep 'dport 8376'").splitlines()
+              assert rules == [
+                  "-A nixos-fw -i lo -p udp -m udp --dport 8376 -j nixos-fw-accept",
+                  "-A nixos-fw ! -i tailscale0 -p udp -m udp --dport 8376 -j nixos-fw-log-refuse",
+                  "-A nixos-fw -i tailscale0 -p udp -m udp --dport 8376 -j nixos-fw-accept",
+              ], rules
 
       with subtest("the pairing code names the tailnet address only"):
           code = host.succeed(alice("tern remote pair"))
@@ -144,8 +152,13 @@ in
           peer.succeed(alice("mkdir -m 700 .ssh"))
           peer.succeed(alice("ssh-keygen -q -t ed25519 -N \"\" -f .ssh/id_ed25519"))
           public = peer.succeed("cat /home/alice/.ssh/id_ed25519.pub").strip()
-          for address in ["100.64.0.1", "100.64.0.7", "192.168.1.1", "192.168.3.1"]:
-              peer.succeed(alice(f"tern remote trust {address} {key['fingerprint']}"))
+          for address in [
+              "100.64.0.1", "100.64.0.7", tailnet6,
+              "192.168.1.1", "192.168.3.1", lan6, trusted6,
+          ]:
+              peer.succeed(alice(f"tern remote trust [{address}]:8376 {key['fingerprint']}")
+                           if ":" in address
+                           else alice(f"tern remote trust {address} {key['fingerprint']}"))
 
           host.succeed(alice("mkdir -p -m 700 .ssh"))
           host.succeed(f"echo '{public}' > /home/alice/.ssh/authorized_keys")
@@ -154,17 +167,18 @@ in
           host.succeed("rm /home/alice/.ssh/authorized_keys")
           host.succeed(f"echo '{public}' > {keys} && chown alice {keys}")
           assert auth("100.64.0.1").startswith("ok")
+          assert auth(f"[{tailnet6}]:8376").startswith("ok")
 
       with subtest("unreachable from the LAN and from a trusted interface"):
-          for address, dev in [("192.168.1.1", "eth1"), ("192.168.3.1", "eth3")]:
-              before = refused()
-              assert "ok   auth" not in doctor(address)
-              assert refused() > before
+          for address, address6, dev in [
+              ("192.168.1.1", lan6, "eth1"),
+              ("192.168.3.1", trusted6, "eth3"),
+          ]:
+              check_refused("iptables", address)
+              check_refused("ip6tables", f"[{address6}]:8376")
               # The tailnet address itself, aimed at the other interface.
-              before = refused()
               peer.succeed(f"ip route add 100.64.0.1/32 via {address} dev {dev}")
-              assert "ok   auth" not in doctor("100.64.0.1")
-              assert refused() > before
+              check_refused("iptables", "100.64.0.1")
               peer.succeed("ip route del 100.64.0.1/32")
           assert auth("100.64.0.1").startswith("ok")
 
@@ -174,7 +188,7 @@ in
           print(host.succeed(alice("tern remote install --user --start 2>&1")))
           assert host.succeed(f"readlink -f {unit}") == target
           assert show("MainPID") == pid
-          wait_listening("100.64.0.1")
+          wait_listening()
           # Home Manager can still switch after it.
           host.succeed("systemctl restart home-manager-alice.service")
           assert show("MainPID") == pid
@@ -182,17 +196,14 @@ in
       with subtest("follows a changed address"):
           host.succeed("ip addr del 100.64.0.1/24 dev tailscale0")
           host.succeed("ip addr add 100.64.0.7/24 dev tailscale0")
-          wait_listening("100.64.0.7")
-          check_private()
           assert auth("100.64.0.7").startswith("ok")
 
       with subtest("a removed key is refused at once"):
           host.succeed(f": > {keys}")
           assert auth("100.64.0.7").startswith("FAIL")
 
-      with subtest("a stop ends Tern and the address watch"):
+      with subtest("a stop ends Tern's listener"):
           host.succeed(alice("systemctl --user stop tern-remote.service"))
-          host.wait_until_fails("pgrep -f [t]ern-remote-serve", timeout=30)
           assert listeners() == [], listeners()
 
       with subtest("activation replaces a service Tern installed itself"):
@@ -200,7 +211,7 @@ in
           host.succeed(alice("tern remote install --user --start 2>&1"))
           host.wait_until_succeeds("ss -Hlnu | grep -F '*:8376'")
           host.succeed("systemctl restart home-manager-alice.service")
-          wait_listening("100.64.0.7")
+          wait_listening()
           check_private()
     '';
   }

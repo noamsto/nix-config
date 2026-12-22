@@ -19,7 +19,7 @@ in {
       }
       {
         assertion = tailscale.enable;
-        message = "nix-config.tern.remote: needs services.tailscale.enable; the service listens on the tailnet address only.";
+        message = "nix-config.tern.remote: needs services.tailscale.enable; the service is reachable over Tailscale only.";
       }
       {
         # Tern recognises Tailscale by this name when it writes a pairing code.
@@ -28,15 +28,14 @@ in {
       }
       {
         assertion = firewall.enable && firewall.backend == "iptables";
-        message = "nix-config.tern.remote: needs networking.firewall with the iptables backend, which keeps the port off every other interface.";
+        message = "nix-config.tern.remote: needs networking.firewall with the iptables backend, the only thing that keeps the port off every other interface.";
       }
     ];
 
     networking.firewall = {
       interfaces.${tailscale.interfaceName}.allowedUDPPorts = [port];
-      # Linux accepts a packet for the tailnet address on any interface, and
-      # trusted ones (container bridges) skip the port rules, so this goes
-      # ahead of them.
+      # Tern listens on every address, and trusted interfaces (container
+      # bridges) skip the port rules, so this goes ahead of them.
       extraCommands = ''
         ip46tables -I nixos-fw ! -i ${tailscale.interfaceName} -p udp --dport ${toString port} -j nixos-fw-log-refuse
         ip46tables -I nixos-fw -i lo -p udp --dport ${toString port} -j nixos-fw-accept

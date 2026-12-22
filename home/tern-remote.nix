@@ -37,58 +37,17 @@
     ];
   };
 
-  tailnetAddress =
-    if isDarwin
-    then "/sbin/ifconfig | ${lib.getExe pkgs.gawk} -f ${./tern-tailnet-utun.awk}"
-    else "${pkgs.iproute2}/bin/ip -4 -json address show dev ${lib.escapeShellArg osConfig.services.tailscale.interfaceName} 2>/dev/null | ${lib.getExe pkgs.jq} -r 'first(.[].addr_info[]?.local) // empty'";
-  ps =
-    if isDarwin
-    then "/bin/ps"
-    else "${pkgs.procps}/bin/ps";
-  sleep = "${pkgs.coreutils}/bin/sleep";
-
-  # Runs `tern "$@"` on the tailnet address, whatever it is and whenever it
-  # appears. Absolute paths, no PATH: every remote shell inherits this
-  # environment.
+  # Only macOS: it has no firewall rule to keep a wildcard listen off the LAN.
   serve = pkgs.writeShellApplication {
     name = "tern-remote-serve";
-    text = ''
-      tailnet_address() {
-        ${tailnetAddress} || true
-      }
-
-      address=$(tailnet_address)
-      if [[ -z $address ]]; then
-        echo "waiting for a tailnet address" >&2
-        until address=$(tailnet_address) && [[ -n $address ]]; do
-          ${sleep} 2
-        done
-      fi
-
-      # Tern keeps a socket on an address that is gone (`tailscale switch`), so
-      # stop it then; the service manager starts this again. The parent check
-      # ends the watch with the service and keeps it off a reused pid.
-      service=$$
-      (
-        watch=$BASHPID
-        while ${sleep} 5; do
-          [[ $(${ps} -o ppid= -p "$watch" | ${pkgs.coreutils}/bin/tr -d ' ') == "$service" ]] || exit 0
-          if [[ $(tailnet_address) != "$address" ]]; then
-            echo "the tailnet address changed, restarting" >&2
-            kill -TERM "$service"
-            exit 0
-          fi
-        done
-      ) &
-
-      # exec: a stop has to signal Tern itself.
-      exec ${lib.escapeShellArg ternBin} "$@" --listen "$address:8376"
-    '';
+    text = builtins.readFile ./tern-remote-serve.sh;
   };
 
-  # Tern recognises its service by the words `remote serve --user`.
+  # Tern recognises its service by the words `remote serve --user`. Without
+  # --listen it takes every address, IPv4 and IPv6: a MagicDNS name has both,
+  # and Tern listens on one address or all.
   command = [
-    (lib.getExe serve)
+    ternBin
     "remote"
     "serve"
     "--user"
@@ -118,8 +77,7 @@ in {
         Type = "exec";
         ExecStart = lib.escapeShellArgs command;
         Environment = ["TERN_CRASH_REPORTS=0"];
-        # Not on-failure: Tern exits 0 when the watch stops it.
-        Restart = "always";
+        Restart = "on-failure";
         RestartSec = 5;
         RestartPreventExitStatus = 2;
         # The session daemon, and so every shell in it, outlives the service.
@@ -152,7 +110,7 @@ in {
       domain = "user";
       config = {
         Label = "so.stencil.tern.remote";
-        ProgramArguments = command;
+        ProgramArguments = [(lib.getExe serve) "${./tern-tailnet-utun.awk}"] ++ command;
         EnvironmentVariables = {
           TERN_CRASH_REPORTS = "0";
           # Home Manager folds the command into one `sh -c` string, where Tern

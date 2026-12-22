@@ -1,7 +1,7 @@
 # Eval check for nix-config.tern.remote: nothing changes while it is off, the
 # port opens on the Tailscale interface alone, the macOS agent keeps what Tern
-# looks for, and the guards fire. Also runs the macOS address lookup, which the
-# VM test cannot, on sample `ifconfig` output.
+# looks for, and the guards fire. Also runs the macOS launcher, which the VM
+# test cannot, on sample `ifconfig` output.
 {
   pkgs,
   example,
@@ -33,7 +33,8 @@
     "on: private flags" = lib.hasInfix "remote serve --user --relay none --no-stun --no-portmap --access" (toString unit.Service.ExecStart);
 
     "darwin: Tern's label" = agent.config.Label == "so.stencil.tern.remote";
-    "darwin: private flags" = lib.sublist 1 7 agent.config.ProgramArguments == ["remote" "serve" "--user" "--relay" "none" "--no-stun" "--no-portmap"];
+    "darwin: private flags" = lib.sublist 3 7 agent.config.ProgramArguments == ["remote" "serve" "--user" "--relay" "none" "--no-stun" "--no-portmap"];
+    "darwin: bound to the tailnet address by the launcher" = lib.hasSuffix "/bin/tern-remote-serve" (lib.head agent.config.ProgramArguments);
     "darwin: Tern leaves the plist alone" = agent.config.MaterializeDatalessFiles && agent.config.LimitLoadToSessionType == "Background";
     "darwin: Tern recognises a user service" = lib.elem "--user" (lib.attrValues agent.config.EnvironmentVariables);
     "darwin: crash reports off" = agent.config.EnvironmentVariables.TERN_CRASH_REPORTS == "0";
@@ -41,6 +42,10 @@
     "guard: no Tailscale" = failed (enable example {services.tailscale.enable = lib.mkForce false;}) != [];
     "guard: interface name" = failed (enable example {services.tailscale.interfaceName = "userspace-networking";}) != [];
     "guard: no firewall" = failed (enable example {networking.firewall.enable = lib.mkForce false;}) != [];
+  };
+  serve = pkgs.writeShellApplication {
+    name = "tern-remote-serve";
+    text = builtins.readFile ./tern-remote-serve.sh;
   };
   broken = lib.attrNames (lib.filterAttrs (_: ok: !ok) cases);
 
@@ -60,12 +65,31 @@
   '';
 in
   assert lib.assertMsg (broken == []) "tern-remote: ${lib.concatStringsSep "; " broken}";
-    pkgs.runCommand "tern-remote-eval" {nativeBuildInputs = [pkgs.gawk];} ''
+    pkgs.runCommand "tern-remote-eval" {nativeBuildInputs = [pkgs.gawk pkgs.procps serve];} ''
       expect() {
         [ "$1" = "$2" ] || { echo "expected '$1', got '$2'" >&2; exit 1; }
       }
       lookup="gawk -f ${./tern-tailnet-utun.awk}"
       expect 100.101.102.103 "$($lookup ${ifconfig})"
       expect "" "$(head -n 5 ${ifconfig} | $lookup)"
+
+      mkdir stubs
+      printf '#!%s\ncat %s/ifconfig\n' ${pkgs.runtimeShell} "$PWD" > stubs/ifconfig
+      printf '#!%s\necho "$@" > %s/args\nexec sleep 60\n' ${pkgs.runtimeShell} "$PWD" > stubs/tern
+      chmod +x stubs/*
+      : > ifconfig
+      PATH=$PWD/stubs:$PATH tern-remote-serve ${./tern-tailnet-utun.awk} tern remote serve --user 2> log &
+      service=$!
+      sleep 1
+      expect "waiting for a tailnet address" "$(cat log)"
+      [ ! -e args ] || { echo "started without an address" >&2; exit 1; }
+      cp ${ifconfig} ifconfig
+      sleep 3
+      expect "remote serve --user --listen 100.101.102.103:8376" "$(cat args)"
+      sed 's/100\.101\.102\.103/100.101.102.104/' ${ifconfig} > changed
+      mv -f changed ifconfig
+      status=0
+      wait $service || status=$?
+      expect 143 "$status"
       touch $out
     ''
