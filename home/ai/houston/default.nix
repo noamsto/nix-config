@@ -61,7 +61,9 @@
         ["-peer" "${name}=${url}"]
         ++ lib.optionals (tokenFile != null) ["-peer-token-file" "${name}=${tokenFile}"])
       peers)
-    ++ lib.optionals (geminiKeyFile != null) ["-gemini-key-file" geminiKeyFile];
+    ++ lib.optionals (geminiKeyFile != null) ["-gemini-key-file" geminiKeyFile]
+    ++ lib.optionals (geminiKeyFile != null) ["-gemini-transcribe-model" "gemini-4-hydrogen"]
+    ++ lib.optionals (geminiKeyFile != null) ["-gemini-transcribe-thinking" "low"];
 
   # tmuxPackage first: houston must see the same tmux binary version
   # the user's tmux server runs, or control mode breaks on a
