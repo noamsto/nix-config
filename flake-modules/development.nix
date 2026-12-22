@@ -96,6 +96,9 @@
         # Direct bats regression suite for the secret-read, git-identity and pgrep-self-match guard scripts.
         agent-hooks = import ../home/ai/agent-hooks/check.nix {inherit pkgs;};
 
+        # Merging Tern's default settings into a user's settings.json.
+        tern-seed = import ../home/tern-check.nix {inherit pkgs;};
+
         # Direct bats regression suite for the deslop push guard.
         deslop-guard = import ../home/ai/claude-code/check.nix {inherit pkgs;};
 
