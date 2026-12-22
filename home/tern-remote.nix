@@ -134,8 +134,9 @@ in {
     xdg.configFile."systemd/user/default.target.wants/tern-remote.service" = lib.mkIf isLinux {force = true;};
 
     # A service Tern installed itself keeps running, relay and all, after its
-    # unit file is replaced: a start of an active unit does nothing.
-    home.activation.stopForeignTernRemote = lib.mkIf isLinux (lib.hm.dag.entryBefore ["checkLinkTargets"] ''
+    # unit file is replaced: a start of an active unit does nothing. After the
+    # checks, so an activation that aborts leaves it running.
+    home.activation.stopForeignTernRemote = lib.mkIf isLinux (lib.hm.dag.entryBetween ["linkGeneration"] ["writeBoundary"] ''
       ternUnit=${lib.escapeShellArg config.home.homeDirectory}/.config/systemd/user/tern-remote.service
       if [[ -f $ternUnit && ! -L $ternUnit ]]; then
         run env XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" \
@@ -146,7 +147,8 @@ in {
 
     launchd.agents.tern-remote = lib.mkIf isDarwin {
       enable = true;
-      # Runs without a desktop login, as Tern's own agent does.
+      # Tern's button moves a gui agent here anyway. Under nix-darwin Home
+      # Manager also starts it at boot, before anyone signs in.
       domain = "user";
       config = {
         Label = "so.stencil.tern.remote";

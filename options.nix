@@ -422,8 +422,16 @@
           which `tern remote pair` appends to; keys there do not grant SSH
           login, and keys in `~/.ssh/authorized_keys` do not work here.
 
+          It runs with nobody signed in, from boot: on macOS through a boot
+          daemon Home Manager adds, on NixOS where the user lingers, which
+          `nixosModules.core` sets.
+
           On NixOS the firewall refuses the port on every other interface. On
-          macOS nothing filters it: the listen address is the only limit.
+          macOS there is no such rule: packets to the Mac's other addresses do
+          not reach it, but nothing checks which interface a packet for the
+          tailnet address came in on, so a device on the same LAN may reach the
+          login. The key is then the only barrier, as it is for every tailnet
+          peer the ACLs let through.
 
           Needs the full Home Manager profile (`homeModules.default`), on
           x86_64-linux or aarch64-darwin.
