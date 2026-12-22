@@ -17,8 +17,10 @@ opt.laststatus = 3
 -- Hebrew (`xkb il`) layout: map each letter back to the Latin key on the same
 -- physical key, so normal-mode motions work without switching layouts. Insert
 -- mode is not affected, so typing still inserts Hebrew. Punctuation is left
--- unmapped: `il` already keeps q on / and w on '. Shifted letters need no entry
--- either, since `il` yields the Latin capitals there (shift+g is G).
+-- unmapped, so the `w` motion has no key here: its `il` key is the apostrophe,
+-- which normal mode already uses for marks (shift+w, W, moves by WORD instead).
+-- Shifted letters need no entry either: `il` yields the Latin capitals there
+-- (shift+g is G).
 vim.o.langmap = "קe,רr,אt,טy,וu,ןi,םo,פp,"
   .. "שa,דs,גd,כf,עg,יh,חj,לk,ךl,"
   .. "זz,סx,בc,הv,נb,מn,צm"

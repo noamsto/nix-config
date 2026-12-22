@@ -108,6 +108,17 @@ end)
 if vim.api.nvim_win_get_cursor(0)[1] ~= 2 then
   fail("langmap not effective: normal-mode ח did not move down")
 end
+-- Insert mode must stay Hebrew, which is what makes the mapping safe to enable.
+vim.api.nvim_buf_set_lines(bench, 0, -1, false, { "" })
+vim.api.nvim_win_set_cursor(0, { 1, 0 })
+vim.api.nvim_feedkeys("iשלום\27", "mtx", false)
+vim.wait(200, function()
+  return false
+end)
+local typed = vim.api.nvim_buf_get_lines(bench, 0, 1, false)[1]
+if typed ~= "שלום" then
+  fail("langmap leaks into insert mode: " .. vim.inspect(typed))
+end
 vim.api.nvim_buf_delete(bench, { force = true })
 
 for _, f in ipairs({ "a.lua", "a.nix" }) do
