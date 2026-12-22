@@ -149,8 +149,9 @@ in
                 };
             }
             {
-              # Maccy's default popup hotkey is ⌘⇧C; remapping avoids a defaults write.
-              description = "Hyper + V → clipboard history (Maccy)";
+              # Tinycast's clipboard history; its clipboard shortcut is ⌘⇧C
+              # (host setting), so remapping avoids a defaults write.
+              description = "Hyper + V → clipboard history (Tinycast)";
               manipulators = [
                 {
                   type = "basic";
