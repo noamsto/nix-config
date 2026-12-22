@@ -25,8 +25,28 @@
     + 0.5);
 
   # A Tern-only prefix: tmux-og's own has to reach the tmux running inside.
+  # On macOS that is Shift+§, named by physical key so a Hebrew layout hits it
+  # too; on Linux Shift+backtick types ~, which paths need.
+  prefix =
+    if isDarwin
+    then "shift+intl_backslash"
+    else "ctrl+b";
   # The second keys are tmux-og's; Tern's tmux preset supplies the rest.
-  prefixed = lib.mapAttrs' (key: lib.nameValuePair "ctrl+b>${key}");
+  prefixed = lib.mapAttrs' (key: lib.nameValuePair "${prefix}>${key}");
+
+  # A seeded store path would stay pinned across rebuilds, so these are profile
+  # paths; absolute, as a desktop launch may have a short PATH.
+  profileBin = "${config.home.profileDirectory}/bin";
+  agent = id: name: command: args: {inherit id name command args;};
+  customAgents =
+    [
+      (agent "pi" "Pi" "${profileBin}/pi" ["--acp"])
+      # Grok's vendor installer, not Nix, puts it here.
+      (agent "grok" "Grok" "${config.home.homeDirectory}/.local/bin/grok" ["agent" "stdio"])
+    ]
+    ++ lib.optional
+    (builtins.any (p: lib.getName p == "hermes-agent") osConfig.environment.systemPackages)
+    (agent "hermes" "Hermes" "/run/current-system/sw/bin/hermes" ["acp"]);
 
   seedSettings = pkgs.writeText "tern-seed-settings.json" (builtins.toJSON {
     auto_update = false;
@@ -42,41 +62,61 @@
     font_family = "${kitty.font_family}, CaskaydiaCove Nerd Font Mono";
     font_size = fontSize;
 
-    # The profile path survives rebuilds; a store path would be pinned here.
-    shell = "${config.home.profileDirectory}/bin/fish";
+    shell = "${profileBin}/fish";
+
+    # Tern reads the capitalised name only.
+    tabs = "Vertical";
+    tab_activity = true;
+
+    # Typed claude and agy open as chats; inside tmux they keep their own
+    # interface, as Tern passes through when TMUX is set.
+    agents = {
+      auto_acp = true;
+      custom = customAgents;
+    };
+    # Without it an agent block runs omp, which is not installed.
+    agent_command = "tern acp claude";
 
     files.vim_mode = true;
 
     keymap = "tmux";
-    keymap_prefix = "ctrl+b";
-    keybinds = prefixed {
-      "|" = "split_right";
-      "_" = "split_down";
-      "%" = [];
-      "\"" = [];
-      "ctrl+h" = "focus_pane:left";
-      "ctrl+j" = "focus_pane:down";
-      "ctrl+k" = "focus_pane:up";
-      "ctrl+l" = "focus_pane:right";
-      "shift+h" = "previous_tab";
-      "shift+l" = "next_tab";
-      "0" = [];
-      "1" = "goto_tab:1";
-      "2" = "goto_tab:2";
-      "3" = "goto_tab:3";
-      "4" = "goto_tab:4";
-      "5" = "goto_tab:5";
-      "6" = "goto_tab:6";
-      "7" = "goto_tab:7";
-      "8" = "goto_tab:8";
-      "9" = "goto_tab:9";
-      "{" = "move_pane:up";
-      "}" = "move_pane:down";
-      "shift+n" = "new_session";
-      "n" = "inbox";
-      "r" = "reload_config";
-      "?" = "show_commands";
-    };
+    keymap_prefix = prefix;
+    keybinds =
+      {
+        # Pane focus without the prefix; plain ctrl+hjkl is tmux-og's and nvim's.
+        "ctrl+shift+h" = "focus_pane:left";
+        "ctrl+shift+j" = "focus_pane:down";
+        "ctrl+shift+k" = "focus_pane:up";
+        "ctrl+shift+l" = "focus_pane:right";
+      }
+      // prefixed {
+        "|" = "split_right";
+        "_" = "split_down";
+        "%" = [];
+        "\"" = [];
+        "ctrl+h" = "focus_pane:left";
+        "ctrl+j" = "focus_pane:down";
+        "ctrl+k" = "focus_pane:up";
+        "ctrl+l" = "focus_pane:right";
+        "shift+h" = "previous_tab";
+        "shift+l" = "next_tab";
+        "0" = [];
+        "1" = "goto_tab:1";
+        "2" = "goto_tab:2";
+        "3" = "goto_tab:3";
+        "4" = "goto_tab:4";
+        "5" = "goto_tab:5";
+        "6" = "goto_tab:6";
+        "7" = "goto_tab:7";
+        "8" = "goto_tab:8";
+        "9" = "goto_tab:9";
+        "{" = "move_pane:up";
+        "}" = "move_pane:down";
+        "shift+n" = "new_session";
+        "n" = "inbox";
+        "r" = "reload_config";
+        "?" = "show_commands";
+      };
   });
 
   tern-seed = pkgs.writeShellApplication {
@@ -88,6 +128,8 @@ in {
   config = lib.mkIf (isDarwin || (system == "x86_64-linux" && osConfig.desktop.mode != "none")) {
     home.packages = [
       inputs.self.packages.${system}.tern
+      # Tern installs and runs its Claude adapter with node from PATH.
+      (lib.lowPrio pkgs.nodejs)
     ];
 
     # Tern rewrites settings.json itself, so the defaults are merged into it
