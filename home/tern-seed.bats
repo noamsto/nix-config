@@ -40,14 +40,25 @@ existing() {
   [ "$(value '.keybinds["ctrl+b>0"]')" = '[]' ]
 }
 
-@test "a key the user removed after seeding stays removed" {
+@test "a key the user removed after a later switch stays removed" {
+  run_seed
   run_seed
   existing '{"font_size": 16}'
   run_seed
   [ "$(value .)" = '{"font_size":16}' ]
 }
 
-@test "a key new to the seed is added once, beside removed ones" {
+@test "keys an open Tern window dropped are added again" {
+  existing '{"opacity": 90}'
+  run_seed
+  existing '{"opacity": 80}'
+  run_seed
+  [ "$(value .opacity)" = 80 ]
+  [ "$(value .font_size)" = 16 ]
+}
+
+@test "a key new to the seed is added beside removed ones" {
+  run_seed
   run_seed
   existing '{}'
   jq '. + {theme_dark: "catppuccin"}' "$seed" >"$seed.new"
