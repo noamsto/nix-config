@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
-# Regression suite for status-line.sh's 7d countdown: the monthly reset from
-# tmux-og's agent-usage cache caps it when earlier. Run directly:
+# Regression suite for status-line.sh: the monthly reset from tmux-og's
+# agent-usage cache capping the 7d countdown, the context window, and the
+# layout. Run directly:
 #   bats home/ai/claude-code/tests/status-line.bats
 # or: nix build .#checks.x86_64-linux.deslop-guard (the check bundles this suite)
 
@@ -16,7 +17,7 @@ setup() {
   export CLAUDE_CONFIG_DIR="$BATS_TEST_TMPDIR/config"
   PROJ="$BATS_TEST_TMPDIR/proj"
   mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR" "$PROJ"
-  unset CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_AUTOCOMPACT_PCT_OVERRIDE DISABLE_COMPACT DISABLE_AUTO_COMPACT
+  unset COLUMNS CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_AUTOCOMPACT_PCT_OVERRIDE DISABLE_COMPACT DISABLE_AUTO_COMPACT
 }
 
 _render() {
@@ -27,6 +28,8 @@ _render() {
     '{rate_limits: {five_hour: {used_percentage: 10, resets_at: ($r - 400000)}, seven_day: {used_percentage: 60, resets_at: $r}}}')
   printf '%s' "$json" | bash -euo pipefail "$SCRIPT"
 }
+
+_plain() { printf '%s' "$1" | sed $'s/\033\\[[0-9;]*m//g'; }
 
 _cache() {
   local offset=$1
@@ -41,36 +44,36 @@ _render_json() {
 @test "monthly reset earlier than 7d caps the countdown" {
   _cache $((2 * 86400 + 3600))
   run _render
-  [[ $output == *"7d 60% (2d"* ]]
+  [[ $(_plain "$output") == *"7d 60% 2d"* ]]
 }
 
 @test "no cache keeps the 7d countdown" {
   run _render
-  [[ $output == *"7d 60% (5d"* ]]
+  [[ $(_plain "$output") == *"7d 60% 5d"* ]]
 }
 
 @test "cache without monthly field keeps the 7d countdown" {
   echo '{"other": 1}' >"$OG_AGENT_USAGE_DIR/claude.json"
   run _render
-  [[ $output == *"7d 60% (5d"* ]]
+  [[ $(_plain "$output") == *"7d 60% 5d"* ]]
 }
 
 @test "malformed cache keeps the 7d countdown" {
   echo 'not json' >"$OG_AGENT_USAGE_DIR/claude.json"
   run _render
-  [[ $output == *"7d 60% (5d"* ]]
+  [[ $(_plain "$output") == *"7d 60% 5d"* ]]
 }
 
 @test "past monthly reset keeps the 7d countdown" {
   _cache -3600
   run _render
-  [[ $output == *"7d 60% (5d"* ]]
+  [[ $(_plain "$output") == *"7d 60% 5d"* ]]
 }
 
 @test "later monthly reset keeps the 7d countdown" {
   _cache $((9 * 86400))
   run _render
-  [[ $output == *"7d 60% (5d"* ]]
+  [[ $(_plain "$output") == *"7d 60% 5d"* ]]
 }
 
 @test "symlinked cache file is ignored" {
@@ -78,7 +81,7 @@ _render_json() {
   mv "$OG_AGENT_USAGE_DIR/claude.json" "$BATS_TEST_TMPDIR/real.json"
   ln -s "$BATS_TEST_TMPDIR/real.json" "$OG_AGENT_USAGE_DIR/claude.json"
   run _render
-  [[ $output == *"7d 60% (5d"* ]]
+  [[ $(_plain "$output") == *"7d 60% 5d"* ]]
 }
 
 @test "dir resolved from XDG_RUNTIME_DIR when OG_AGENT_USAGE_DIR is unset" {
@@ -89,47 +92,47 @@ _render_json() {
   _cache $((2 * 86400 + 3600))
   unset OG_AGENT_USAGE_DIR
   run _render
-  [[ $output == *"7d 60% (2d"* ]]
+  [[ $(_plain "$output") == *"7d 60% 2d"* ]]
 }
 
 @test "wrong-typed monthly field keeps the 7d countdown" {
   echo '{"monthly": "x"}' >"$OG_AGENT_USAGE_DIR/claude.json"
   run _render
-  [[ $output == *"7d 60% (5d"* ]]
+  [[ $(_plain "$output") == *"7d 60% 5d"* ]]
 }
 
 @test "non-object cache keeps the 7d countdown" {
   echo '[1]' >"$OG_AGENT_USAGE_DIR/claude.json"
   run _render
-  [[ $output == *"7d 60% (5d"* ]]
+  [[ $(_plain "$output") == *"7d 60% 5d"* ]]
 }
 
 @test "string monthly reset keeps the 7d countdown" {
   printf '{"monthly": {"reset_at": "%s"}}' "$(($(date +%s) + 86400))" >"$OG_AGENT_USAGE_DIR/claude.json"
   run _render
-  [[ $output == *"7d 60% (5d"* ]]
+  [[ $(_plain "$output") == *"7d 60% 5d"* ]]
 }
 
 @test "seven_day alone renders the 7d window without a five-hour window" {
   local zap now json
-  zap=$(printf '\xE2\x9A\xA1')
+  zap=$(printf '\xf3\xb1\x90\x8b')
   now=$(date +%s)
   json=$(jq -n --argjson r "$((now + 3 * 86400 + 3600))" '{rate_limits: {seven_day: {used_percentage: 46, resets_at: $r}}}')
   run _render_json "$json"
   [[ $output == *"$zap"* ]]
-  [[ $output == *"7d 46% (3d"* ]]
+  [[ $(_plain "$output") == *"7d 46% 3d"* ]]
 }
 
 @test "no rate_limits prints no usage segment" {
   local zap
-  zap=$(printf '\xE2\x9A\xA1')
+  zap=$(printf '\xf3\xb1\x90\x8b')
   run _render_json '{}'
   [[ $output != *"$zap"* ]]
 }
 
 @test "five-hour present keeps 7d hidden at 46%" {
   local zap now json
-  zap=$(printf '\xE2\x9A\xA1')
+  zap=$(printf '\xf3\xb1\x90\x8b')
   now=$(date +%s)
   json=$(jq -n --argjson r "$((now + 5 * 86400 + 3600))" \
     '{rate_limits: {five_hour: {used_percentage: 10, resets_at: ($r - 400000)}, seven_day: {used_percentage: 46, resets_at: $r}}}')
@@ -140,12 +143,12 @@ _render_json() {
 
 @test "five-hour present shows 7d above 50%" {
   local zap now json
-  zap=$(printf '\xE2\x9A\xA1')
+  zap=$(printf '\xf3\xb1\x90\x8b')
   now=$(date +%s)
   json=$(jq -n --argjson r "$((now + 5 * 86400 + 3600))" \
     '{rate_limits: {five_hour: {used_percentage: 10, resets_at: ($r - 400000)}, seven_day: {used_percentage: 76, resets_at: $r}}}')
   run _render_json "$json"
-  [[ $output == *"7d 76%"* ]]
+  [[ $(_plain "$output") == *"7d 76%"* ]]
 }
 
 # --- Context: used_percentage is a share of the auto-compact trigger ---
@@ -264,13 +267,13 @@ _assert_no_marker() { [[ $output != *"no-ac"* ]]; }
 @test "colour follows used_percentage" {
   export USAGE='{"input_tokens":300000}'
   run _ctx 75
-  [[ $output == *$'\033[1;33m'*"300k/400k"* ]]
+  [[ $output == *$'\033[1;33m300k/400k'* ]]
   export USAGE='{"input_tokens":380000}'
   run _ctx 95
-  [[ $output == *$'\033[1;31m'*"380k/400k"* ]]
+  [[ $output == *$'\033[1;31m380k/400k'* ]]
   export USAGE='{"input_tokens":100000}'
   run _ctx 25
-  [[ $output == *$'\033[1;32m'*"100k/400k"* ]]
+  [[ $output == *$'\033[32m100k/400k'* ]]
 }
 
 @test "DISABLE_AUTO_COMPACT measures tokens against the full window and marks no-ac" {
@@ -351,4 +354,111 @@ _assert_no_marker() { [[ $output != *"no-ac"* ]]; }
   [ "$status" -eq 0 ]
   [[ $output == *"100k/1M"* ]]
   _assert_no_marker
+}
+
+# --- Layout ---
+
+_full() {
+  jq -n --argjson r5 "${R5:-null}" --argjson r7 "${R7:-null}" --argjson u "${TOKENS:-200000}" --argjson size "${CTX_SIZE:-400000}" '
+    {model: {display_name: "Opus (1M context)"}, effort: {level: "medium"},
+     context_window: {context_window_size: $size, used_percentage: 50, current_usage: {input_tokens: $u}},
+     rate_limits: {five_hour: {used_percentage: 56, resets_at: $r5}, seven_day: {used_percentage: 76, resets_at: $r7}}}' |
+    bash -euo pipefail "$SCRIPT"
+}
+
+_gauge() {
+  local on off i
+  on=$(printf '\xe2\x94\x81') off=$(printf '\xe2\x94\x80')
+  for ((i = 0; i < 8; i++)); do
+    if ((i < $1)); then printf '%s' "$on"; else printf '%s' "$off"; fi
+  done
+}
+
+@test "model, effort, context and both limits keep their order on one line" {
+  run _full
+  [ "$status" -eq 0 ]
+  local plain
+  plain=$(_plain "$output")
+  [[ $plain == *"Opus "*"med"*"200k/400k"*"5h 56%"*"7d 76%"* ]]
+  [[ $plain != *"1M context"* ]]
+  [[ $plain != *$'\n'* ]]
+}
+
+@test "reset times show countdown and clock" {
+  local now
+  now=$(date +%s)
+  R5=$((now + 3600 + 90)) R7=$((now + 2 * 86400 + 3690)) run _full
+  local plain clock
+  plain=$(_plain "$output")
+  clock=$(date -d "@$((now + 3690))" +%H:%M)
+  [[ $plain == *"5h 56% 1h1m $(printf '\xe2\x86\x92') $clock"* ]]
+  [[ $plain == *"7d 76% 2d1h"* ]]
+}
+
+@test "missing reset times print no arrow" {
+  run _full
+  [[ $output != *"$(printf '\xe2\x86\x92')"* ]]
+}
+
+@test "gauge fill follows the used tokens" {
+  TOKENS=0 run _full
+  [[ $(_plain "$output") == *"$(_gauge 0) 0k/"* ]]
+  TOKENS=1000 run _full
+  [[ $(_plain "$output") == *"$(_gauge 1) 1k/"* ]]
+  TOKENS=200000 run _full
+  [[ $(_plain "$output") == *"$(_gauge 4) 200k/"* ]]
+  TOKENS=900000 run _full
+  [[ $(_plain "$output") == *"$(_gauge 8) 900k/"* ]]
+}
+
+@test "zero context size draws an empty gauge" {
+  CTX_SIZE=0 TOKENS=0 run _full
+  [ "$status" -eq 0 ]
+  [[ $(_plain "$output") == *"$(_gauge 0) 0k/0k"* ]]
+}
+
+@test "a wide terminal keeps the gauge on one line" {
+  COLUMNS=200 run _full
+  [[ $output != *$'\n'* ]]
+  [[ $(_plain "$output") == *"$(_gauge 4)"* ]]
+}
+
+@test "the gauge is dropped before anything wraps" {
+  # 57 cells with the gauge, 48 without
+  COLUMNS=56 run _full
+  [[ $output != *$'\n'* ]]
+  [[ $output != *"$(printf '\xe2\x94\x81')"* ]]
+}
+
+@test "a narrow terminal wraps and keeps every value" {
+  local plain line
+  COLUMNS=30 run _full
+  plain=$(_plain "$output")
+  [[ $plain == *$'\n'* ]]
+  for part in Opus med 200k/400k "5h 56%" "7d 76%"; do
+    [[ $plain == *"$part"* ]]
+  done
+  while IFS= read -r line; do
+    ((${#line} <= 26))
+  done <<<"$plain"
+}
+
+@test "a wrapped 7d window carries the limit icon" {
+  COLUMNS=20 run _full
+  [[ $(_plain "$output") == *$'\n'"$(printf '\xf3\xb1\x90\x8b') 7d 76%"* ]]
+}
+
+@test "layout does not depend on the locale" {
+  local utf8
+  COLUMNS=56 LC_ALL=C.UTF-8 run _full
+  utf8=$output
+  COLUMNS=56 LC_ALL=C run _full
+  [ "$output" = "$utf8" ]
+}
+
+@test "empty and invalid input print the fallback" {
+  run _render_json ''
+  [ "$output" = "Claude Code" ]
+  run _render_json 'not json'
+  [ "$output" = "Claude Code" ]
 }

@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 
+shopt -s extglob
+
+# Claude Code passes the terminal width here; read it before any child runs,
+# since bash may refresh COLUMNS from a tty afterwards.
+columns=${COLUMNS:-}
+
 input=$(cat)
 if [[ -z $input ]] || ! echo "$input" | jq empty 2>/dev/null; then
   echo "Claude Code"
@@ -45,24 +51,31 @@ if [[ -n $r7_reset ]]; then
   fi
 fi
 
-R="\033[0m"
+R=$'\033[0m' DIM=$'\033[2m' BLUE=$'\033[1;34m'
 
-# Emoji via hex (avoids encoding issues in nix builds)
-robot=$(printf '\xF0\x9F\xA4\x96')
-chart=$(printf '\xF0\x9F\x93\x8A')
-zap=$(printf '\xE2\x9A\xA1')
-arrow=$(printf '\xE2\x86\x92')
-brain=$(printf '\xF0\x9F\xA7\xA0')
+# UTF-8 bytes rather than \U escapes, which depend on the locale
+i_model=$'\xf3\xb0\x9a\xa9'  # nf-md-robot
+i_effort=$'\xf3\xb0\xa7\x91' # nf-md-brain
+i_ctx=$'\xf3\xb0\x8d\x9b'    # nf-md-memory
+i_limit=$'\xf3\xb1\x90\x8b'  # nf-md-lightning_bolt
+arrow=$'\xe2\x86\x92'
+dot=$'\xc2\xb7'
+bar=$'\xe2\x94\x82'
+cell_on=$'\xe2\x94\x81'
+cell_off=$'\xe2\x94\x80'
 
-# Color by threshold
+group_sep=" $DIM$bar$R "
+item_sep=" $DIM$dot$R "
+
+# Sets color by threshold
 color_pct() {
   local p=${1%%.*}
   if ((p >= 90)); then
-    printf "\033[1;31m"
+    color=$'\033[1;31m'
   elif ((p >= 70)); then
-    printf "\033[1;33m"
+    color=$'\033[1;33m'
   else
-    printf "\033[1;32m"
+    color=$'\033[32m'
   fi
 }
 
@@ -89,14 +102,14 @@ fmt_clock() {
 # --- Model ---
 # 1M context is the default now, so drop the "(1M context)" display suffix
 model=${model% (1M context)}
-out="\033[1;34m$robot $model$R"
+model_part="$BLUE$i_model $model$R"
 if [[ -n $effort ]]; then
   case $effort in
   medium) eff=med ;;
   xhigh) eff=xhi ;;
   *) eff=$effort ;;
   esac
-  out+=" \033[2m$brain $eff$R"
+  model_part+="$item_sep$DIM$i_effort $eff$R"
 fi
 
 # --- Context ---
@@ -172,45 +185,95 @@ if ((ac_off == 0)); then
   fi
 fi
 
-ctx_int=${ctx_pct%%.*}
-tc=$(color_pct "$ctx_int")
+color_pct "$ctx_pct"
 if ((ctx_den >= 1000000)); then
-  out+=" | ${tc}$chart $((ctx_tokens / 1000))k/$((ctx_den / 1000000))M$R"
+  ctx_text="$color$((ctx_tokens / 1000))k/$((ctx_den / 1000000))M$R"
 else
-  out+=" | ${tc}$chart $((ctx_tokens / 1000))k/$((ctx_den / 1000))k$R"
+  ctx_text="$color$((ctx_tokens / 1000))k/$((ctx_den / 1000))k$R"
 fi
 if ((ac_off == 1)); then
-  out+=" \033[2mno-ac$R"
+  ctx_text+=" ${DIM}no-ac$R"
 fi
+
+cells=8 filled=0
+if ((ctx_den > 0 && ctx_tokens > 0)); then
+  filled=$(((ctx_tokens * cells + ctx_den / 2) / ctx_den))
+  filled=$((filled < 1 ? 1 : filled > cells ? cells : filled))
+fi
+on='' off=''
+for ((i = 0; i < cells; i++)); do
+  if ((i < filled)); then on+=$cell_on; else off+=$cell_off; fi
+done
+
+ctx_bare="$DIM$i_ctx$R $ctx_text"
+ctx_gauge="$DIM$i_ctx$R $color$on$R$DIM$off$R $ctx_text"
 
 # --- Rate limits ---
-# Formats: ⚡ 56% (32m) · 7d 76% (15h)  |  ⚡ 7d 46% (3d)
+# Formats: 5h 56% 32m → 14:05 · 7d 76% 15h  |  7d 46% 3d0h
+limit_icon="$DIM$i_limit$R "
+five='' week=''
 if [[ -n $r5_pct ]]; then
   r5i=${r5_pct%%.*}
-  rc=$(color_pct "$r5i")
-  part="${rc}${r5i}%"
-  [[ -n $r5_reset ]] && part+=" ($(fmt_countdown "${r5_reset%%.*}") $arrow $(fmt_clock "${r5_reset%%.*}"))"
-  part+="$R"
-
-  # Show 7d only when >50%
-  if [[ -n $r7_pct ]]; then
-    r7i=${r7_pct%%.*}
-    if ((r7i > 50)); then
-      r7c=$(color_pct "$r7i")
-      part+=" ${r7c}7d ${r7i}%"
-      [[ -n $r7_reset ]] && part+=" ($(fmt_countdown "${r7_reset%%.*}"))"
-      part+="$R"
-    fi
-  fi
-
-  out+=" | $zap $part"
-elif [[ -n $r7_pct ]]; then
-  # No five-hour window: the 7d window is the only one, so show it regardless of share
+  color_pct "$r5i"
+  five="${color}5h ${r5i}%$R"
+  [[ -n $r5_reset ]] && five+=" $DIM$(fmt_countdown "${r5_reset%%.*}") $arrow $(fmt_clock "${r5_reset%%.*}")$R"
+fi
+if [[ -n $r7_pct ]]; then
   r7i=${r7_pct%%.*}
-  part="$(color_pct "$r7i")7d ${r7i}%"
-  [[ -n $r7_reset ]] && part+=" ($(fmt_countdown "${r7_reset%%.*}"))"
-  part+="$R"
-  out+=" | $zap $part"
+  # Beside a five-hour window, 7d matters only past half; alone it always shows
+  if [[ -z $five ]] || ((r7i > 50)); then
+    color_pct "$r7i"
+    week="${color}7d ${r7i}%$R"
+    [[ -n $r7_reset ]] && week+=" $DIM$(fmt_countdown "${r7_reset%%.*}")$R"
+  fi
 fi
 
-echo -e "$out"
+# --- Layout ---
+# Sets width to the printed cell count: escapes removed, then UTF-8
+# continuation bytes, so it does not depend on the locale.
+measure() {
+  local LC_ALL=C
+  local s=${1//$'\033['*([0-9;])m/}
+  s=${s//[$'\x80'-$'\xbf']/}
+  width=${#s}
+}
+
+# Sets out, starting a new line before any part that would pass max
+layout() {
+  local ctx=$1 line
+  line=$model_part
+  out=''
+  append "$group_sep" "$ctx" "$ctx"
+  if [[ -n $five ]]; then
+    append "$group_sep" "$limit_icon$five" "$limit_icon$five"
+    [[ -n $week ]] && append "$item_sep" "$week" "$limit_icon$week"
+  elif [[ -n $week ]]; then
+    append "$group_sep" "$limit_icon$week" "$limit_icon$week"
+  fi
+  out+=$line
+}
+
+# Args: separator, part, part as it reads at the start of a line
+append() {
+  measure "$line$1$2"
+  if ((max > 0 && width > max)); then
+    out+=$line$'\n'
+    line=$3
+  else
+    line+=$1$2
+  fi
+}
+
+# Claude Code indents the status line by two cells on each side
+max=0
+if [[ $columns =~ ^[1-9][0-9]{0,5}$ ]] && ((columns > 4)); then
+  max=$((columns - 4))
+fi
+
+# The gauge only repeats the numbers, so it goes before anything wraps
+layout "$ctx_gauge"
+if [[ $out == *$'\n'* ]]; then
+  layout "$ctx_bare"
+fi
+
+printf '%s\n' "$out"
