@@ -8,7 +8,7 @@ Researched 2026-12-22 for [#500](https://github.com/noamsto/nix-config/issues/50
 
 It is the only add-on here found to combine all of these (read in source):
 
-- It asks per site before the agent reads anything there, with a separate read-only level, and asks before navigating to an unapproved site.
+- It asks per site before the agent reads anything there, with a separate read-only level, and asks before its `navigate` tool opens an unapproved site. A clicked link, form submit or redirect can still load one with your cookies first (and carry data out in the URL); the agent cannot read or act there until you approve.
 - It uses native messaging and an owner-only Unix socket with an HMAC handshake, so no web page can connect to it.
 - Its agent tools reach only tabs in its own tab group, never private windows.
 - It has no cookie, history or download permission, and the store build has no arbitrary-JS tool.
@@ -16,14 +16,14 @@ It is the only add-on here found to combine all of these (read in source):
 Settings to use:
 
 - Leave site access on "ask", not "Allow all sites".
-- Turn on "ask before sending, buying or deleting" (off by default).
-- Approve banking, email and other account-recovery sites read-only or not at all.
-- Do not start Firefox with `--remote-debugging-port`. The helper connects to port 9222 by itself when it is open, and that port gives any local process full control of the browser with no password.
-- Pin the helper (`npx foxwright-firefox@0.9.1 setup`), not the latest version.
+- Turn on "ask before sending, buying or deleting" (off by default). It is a safety net only: it matches English button labels and form submits, and a hostile or non-English page can get past it.
+- Do not approve email or other account-recovery sites at all, not even read-only: reading a reset code is enough to take over an account. Banking: read-only at most.
+- Set `FOXWRIGHT_TRUSTED=0` in the MCP server's environment, and do not open `--remote-debugging-port` on the everyday profile. Otherwise the MCP server connects to port 9222 by itself, and our `firefox-marionette` launchers already open it for the `automation` profile. That port gives any local process full control of that browser with no password.
+- Pin the helper (`npx foxwright-firefox@0.9.1 setup`), not the latest version. The add-on itself auto-updates from AMO; turn that off for it in `about:addons` and review before updating.
 
 What you accept with it:
 
-- The repo dates from 2026-09, has a few contributors, and AMO reported 31 average daily users.
+- The repo dates from 2026-09, is effectively one author (71 of 80 commits; 8 more are by Claude), and AMO reported 31 average daily users.
 - About 15,000 lines; the audit read the security paths, not all of it. The published AMO and npm artifacts were not compared with the source.
 - Clicks and typing are synthetic DOM events (`isTrusted` is false). Some sites may ignore them.
 - Whether it gets past the sites that block Playwright or Marionette today is **untested**. It avoids the `navigator.webdriver` flag (see below); sites can check other things.
@@ -46,13 +46,13 @@ Source was read, nothing was built or run. "Extra egress" means beyond the page 
 
 | Option | Can do | Maintenance, license | Permissions asked (short) | Extra egress | Injection and takeover risk | Release Firefox install |
 |---|---|---|---|---|---|---|
-| **Foxwright** (formerly Zenko) | Read, click, type, screenshot, upload, console, network. BiDi input if the port is open | Since 2026-09, pushed 2026-12-21; Apache-2.0; 31 users | nativeMessaging, tabs, tabGroups, scripting, storage, alarms, webNavigation, webRequest, all URLs | None found | **Lower**: per-site approval. Injection marking is instruction text only; no hard block on typing secrets | AMO, Firefox 152+ |
+| **Foxwright** (formerly Zenko) | Read, click, type, screenshot, upload, console, network. BiDi input if the port is open | Since 2026-09, pushed 2026-12-21, one author; Apache-2.0; 31 users | nativeMessaging, tabs, tabGroups, scripting, storage, alarms, webNavigation, webRequest, all URLs | None found (add-on auto-updates from AMO) | **Lower**: per-site approval. Injection marking is instruction text only; no hard block on typing secrets | AMO, Firefox 152+ |
 | [claude-for-firefox](https://github.com/d7omdev/claude-for-firefox) | Read, click, type, screenshot, upload | Since 2026-11-30, one author; MIT | tabs, all URLs, cookies, containers, webRequest, nativeMessaging, clipboardWrite | None found | **Medium-high**: reading never asks, and a tab the agent opens is pre-approved | AMO (README) |
 | [Foxhand](https://github.com/Aodaruma/foxhand) | Read, click, type, screenshot, history, bookmarks, downloads, **cookie read/write** | Fork, pushed 2026-11-29; MPL-2.0; 103 users | tabs, storage, nativeMessaging, bookmarks, history, downloads, sessions, cookies, all URLs | Fetches announcements from `foxhand.pages.dev` | **High**: no site list, HttpOnly cookies readable; local HTTP with token | AMO |
 | [FoxPilot](https://github.com/balakumardev/foxpilot) | Read, click, type, JS, history, cookies, authenticated fetch | Since 2026-06; MIT; 82 users | tabs, tabGroups, history, storage, cookies, webRequest, localhost; optional all URLs | Feedback worker (model sets the approval flag); optional relay | **High**: extension WebSocket unauthenticated by default | AMO |
 | [Claudezilla](https://github.com/boot-industries/claudezilla) | Read, click, type, screenshot, console, network, eval (off) | Pushed 2026-11-06; MIT; 475 users | nativeMessaging, tabs, all URLs, webRequest, storage | Donation page only | **High**: takes over any tab unprompted; the model sets its own domain list | AMO |
 | [FoxMCP](https://github.com/ThinkerYzu/foxmcp) | JS (its only way to click or type), history delete, bookmarks, downloads, local files | Since 2025-09, pushed 2026-12-12; MIT | Very broad, including cookies, history, downloads, all URLs | None found | **High**: no auth on either localhost port | AMO (older version) |
-| [browser-control-mcp](https://github.com/eyalzh/browser-control-mcp) | Tabs, history, page text, screenshot. **No click or type** | Since 2025-03, pushed 2026-08; MIT; 2,147 users | tabs, tabGroups, history, storage, activeTab; optional all URLs | None found | **Lowest capability**; socket has no connect auth | AMO |
+| [browser-control-mcp](https://github.com/eyalzh/browser-control-mcp) | Tabs, history, page text, screenshot. **No click or type** | Since 2025-03, pushed 2026-08; MIT; 2,147 users | tabs, tabGroups, history, storage, activeTab; optional all URLs | None found | **Lowest capability**: per-domain consent to read, HMAC-signed messages; the socket accepts any connection | AMO |
 | [Paxxio firefox-mcp](https://github.com/Paxxio-Pty-Ltd/firefox-mcp) | Read, click, type, screenshot, JS, fetch with cookies | 3 commits, 2026-12; MIT | tabs, all URLs, scripting, nativeMessaging, webRequest, tabGroups | None found | **Medium-high**: approvals exist, `javascript` bypasses them | Unsigned: not on release |
 | [Kryspe browser-mcp](https://github.com/Kryspe/browser-mcp) | Read, click, type, screenshot, eval, cookies, history, downloads | 19 commits, 2026-12; MIT | all URLs, tabs, storage, cookies, history, bookmarks, downloads, webRequest | Add-on auto-updates from the author's GitHub | **High**: `eval` on by default; token and Origin check | Sign your own build |
 | [nullthrix firefox-mcp-server](https://github.com/nullthrix/firefox-mcp-server) | Read, click, type on one armed tab | 13 commits; Apache-2.0 | tabs, activeTab, all URLs | None found | **High**: no token or Origin check; kills whatever holds its port | AMO (README) |
@@ -71,7 +71,7 @@ Not audited: the many smaller projects a GitHub search returns, and "Browser for
 
 **Prompt injection.** Any page the agent reads can carry instructions, and in your profile they run against logged-in accounts. Anthropic's [own measurements](https://www.anthropic.com/research/prompt-injection-defenses) for Claude in Chrome with its safeguards still show a non-zero success rate (about 1% for Opus 4.5), and it says no browser agent is immune. Those figures do not transfer to third-party bridges, which presumably get the model's robustness but not the product's safeguards (inference).
 
-**Account takeover.** Read and type on a webmail tab is enough to complete a password reset. Per-site approval is the control that matters; cookie access and arbitrary JS make it much weaker.
+**Account takeover.** Reading a webmail tab is enough to complete a password reset on another site the agent can use. Per-site approval is the control that matters; cookie access and arbitrary JS make it much weaker.
 
 **What leaves the machine.** Whatever the agent reads or screenshots goes to the model provider.
 
