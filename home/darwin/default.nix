@@ -16,18 +16,9 @@
 
   # GUI apps not covered by Homebrew casks. ytm-rs (YouTube Music client) has no
   # matching cask, so it is repackaged from the release zip; AeroSpace binds
-  # Hyper+Y to launch it, mirroring the Hyprland $mainMod+Y bind. Maccy is the
-  # clipboard history behind Hyper+V (karabiner.nix).
-  home.packages = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin [pkgs.ytm-rs pkgs.maccy];
-
-  launchd.agents.maccy = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
-    enable = true;
-    config = {
-      ProgramArguments = ["${pkgs.maccy}/Applications/Maccy.app/Contents/MacOS/Maccy"];
-      RunAtLoad = true;
-      KeepAlive = {SuccessfulExit = false;};
-    };
-  };
+  # Hyper+Y to launch it, mirroring the Hyprland $mainMod+Y bind. Clipboard
+  # history is Tinycast's, which the host installs as a cask.
+  home.packages = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin [pkgs.ytm-rs];
 
   # NOTE: trust.json is no longer managed here. Homebrew 6.0's `brew bundle`
   # self-grants trust (the Brewfile marks entries `trusted: true`) and *writes*
