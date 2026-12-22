@@ -34,7 +34,8 @@
   # The second keys are tmux-og's; Tern's tmux preset supplies the rest.
   prefixed = lib.mapAttrs' (key: lib.nameValuePair "${prefix}>${key}");
 
-  # Profile paths survive rebuilds, and a desktop launch may have a short PATH.
+  # A seeded store path would stay pinned across rebuilds, so these are profile
+  # paths; absolute, as a desktop launch may have a short PATH.
   profileBin = "${config.home.profileDirectory}/bin";
   agent = id: name: command: args: {inherit id name command args;};
   customAgents =
@@ -61,7 +62,6 @@
     font_family = "${kitty.font_family}, CaskaydiaCove Nerd Font Mono";
     font_size = fontSize;
 
-    # The profile path survives rebuilds; a store path would be pinned here.
     shell = "${profileBin}/fish";
 
     # Tern reads the capitalised name only.
