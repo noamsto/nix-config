@@ -99,6 +99,8 @@ in {
   # kitty-bidi reports the same TERM as stock kitty, so a terminal-features
   # entry cannot tell them apart. `-T bidi` is per client, and wrapping the
   # package covers the kitty `shell` launcher, `tmux attach` and `tmux new`.
+  # Hosts with Tern also force the feature for every xterm-kitty client
+  # (home/tern.nix), which `force_ltr` makes safe.
   programs = {
     fish.interactiveShellInit = lib.mkMerge [
       (lib.mkIf kittyBidi ''
