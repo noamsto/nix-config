@@ -36,7 +36,7 @@ in {
 
     # Apps opened from Finder or a launch agent don't go through the CLI
     # wrapper, and setting the variable inside the bundle would break its
-    # signature. Home Manager only materialises launchd agents on darwin.
+    # signature.
     launchd.agents.tern-env = lib.mkIf isDarwin {
       enable = true;
       config = {
