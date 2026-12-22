@@ -14,6 +14,17 @@ local opt = vim.opt
 opt.spelloptions = "camel"
 opt.laststatus = 3
 
+-- Hebrew (`xkb il`) layout: map each letter back to the Latin key on the same
+-- physical key, so normal-mode motions work without switching layouts. Insert
+-- mode is not affected, so typing still inserts Hebrew. Punctuation is left
+-- unmapped: `il` already keeps q on / and w on '. Shifted letters need no entry
+-- either, since `il` yields the Latin capitals there (shift+g is G).
+vim.o.langmap = "קe,רr,אt,טy,וu,ןi,םo,פp,"
+  .. "שa,דs,גd,כf,עg,יh,חj,לk,ךl,"
+  .. "זz,סx,בc,הv,נb,מn,צm"
+-- Keep the translation to typed keys only, never to the rhs of a mapping.
+vim.o.langremap = false
+
 -- Floating window borders (applies to LSP hover, signature help, diagnostics, etc.)
 vim.o.winborder = "rounded"
 

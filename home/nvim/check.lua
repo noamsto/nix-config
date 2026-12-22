@@ -72,6 +72,44 @@ for lang in pairs(installed) do
 end
 table.sort(info)
 
+-- Hebrew (`xkb il`) layout: every letter must map back to its Latin key, and the
+-- mapping has to be effective in normal mode, not merely present.
+local expected = {
+  "קe", "רr", "אt", "טy", "וu", "ןi", "םo", "פp",
+  "שa", "דs", "גd", "כf", "עg", "יh", "חj", "לk", "ךl",
+  "זz", "סx", "בc", "הv", "נb", "מn", "צm",
+}
+local mapped, count = {}, 0
+for pair in vim.gsplit(vim.o.langmap, ",", { plain = true }) do
+  if pair ~= "" then
+    mapped[pair] = true
+    count = count + 1
+  end
+end
+for _, pair in ipairs(expected) do
+  if not mapped[pair] then
+    fail("langmap missing " .. pair .. ": " .. vim.o.langmap)
+  end
+end
+if count ~= #expected then
+  fail("langmap has " .. count .. " pairs, expected " .. #expected .. ": " .. vim.o.langmap)
+end
+if vim.o.langremap then
+  fail("langremap is on")
+end
+local bench = vim.api.nvim_create_buf(false, true)
+vim.api.nvim_buf_set_lines(bench, 0, -1, false, { "one", "two", "three" })
+vim.api.nvim_win_set_buf(0, bench)
+vim.api.nvim_win_set_cursor(0, { 1, 0 })
+vim.api.nvim_feedkeys("ח", "mtx", false) -- chet is the il key under j
+vim.wait(200, function()
+  return false
+end)
+if vim.api.nvim_win_get_cursor(0)[1] ~= 2 then
+  fail("langmap not effective: normal-mode ח did not move down")
+end
+vim.api.nvim_buf_delete(bench, { force = true })
+
 for _, f in ipairs({ "a.lua", "a.nix" }) do
   vim.cmd.edit(f)
   local buf = vim.api.nvim_get_current_buf()
