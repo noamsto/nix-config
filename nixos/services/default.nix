@@ -7,5 +7,6 @@
     ./local-proxy.nix
     ./agent-dashboard.nix
     ./agent-deploy.nix
+    ./tern-remote.nix
   ];
 }

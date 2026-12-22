@@ -407,6 +407,28 @@
           };
         };
       };
+      tern.remote.enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Run Tern's per-user remote service, so the user's paired devices can
+          open its sessions over Tailscale: no relay, no public address lookup,
+          no router port mapping. It listens on UDP 8376 of the tailnet address
+          only, and starts once there is one. Anyone who logs in to it gets a
+          shell as the user. Works with `desktop.mode = "none"`.
+
+          Login is by key only, from Tern's own `authorized_keys`
+          (`~/.config/tern`, on macOS `~/Library/Application Support/Tern`),
+          which `tern remote pair` appends to; keys there do not grant SSH
+          login, and keys in `~/.ssh/authorized_keys` do not work here.
+
+          On NixOS the firewall refuses the port on every other interface. On
+          macOS nothing filters it: the listen address is the only limit.
+
+          Needs the full Home Manager profile (`homeModules.default`), on
+          x86_64-linux or aarch64-darwin.
+        '';
+      };
       wallpapers = {
         default = lib.mkOption {
           type = lib.types.path;
