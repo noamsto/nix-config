@@ -13,6 +13,7 @@
       ./chromium-claude.nix
       ./kdenlive.nix
       ./obsidian.nix
+      (applyKeyed ./tern.nix)
     ]
     ++ lib.optionals (osConfig.desktop.mode == "hyprland") [
       (applyKeyed ./hyprland)
