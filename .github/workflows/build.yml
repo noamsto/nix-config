@@ -241,8 +241,7 @@ jobs:
         continue-on-error: ${{ inputs.report }}
         run: python3 scripts/nix-cache/nix_cache.py substituter
 
-      # packages.aarch64-darwin is exactly deja-vu, gh-repo-defaults, linear-cli,
-      # pi-lens, pi-vim, pi-web-access and rpiv-todo.
+      # Builds every output of packages.aarch64-darwin (packages/default.nix).
       - name: Build packages
         id: darwin-packages
         shell: bash
