@@ -438,7 +438,10 @@ _gauge() {
   for part in Opus med 200k/400k "5h 56%" "7d 76%"; do
     [[ $plain == *"$part"* ]]
   done
+  # count characters, not bytes: the build sandbox runs in the C locale
+  local LC_ALL=C
   while IFS= read -r line; do
+    line=${line//[$'\x80'-$'\xbf']/}
     ((${#line} <= 26))
   done <<<"$plain"
 }
