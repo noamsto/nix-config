@@ -78,10 +78,11 @@
         inherit voxtype-gemini;
         inherit (pkgs) ytm-rs;
       }
-      # AirConnect ships only static x86_64-linux binaries (meta.platforms), so
-      # evaluating it on aarch64-linux fails.
+      # AirConnect and Tern ship x86_64-linux-only derivations here (meta.platforms),
+      # so evaluating them on aarch64-linux fails.
       // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
         airconnect = pkgs.callPackage ./airconnect.nix {};
+        tern = pkgs.callPackage ./tern.nix {};
       };
   };
 }
