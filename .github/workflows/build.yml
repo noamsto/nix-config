@@ -32,16 +32,16 @@ env:
   # `substituters =` line to the user's nix.conf, which replaces anything the
   # installer's extra-conf adds, and nix-fast-build builds by .drv path where the
   # flake's nixConfig does not apply. extraPullNames is the only route that sticks
-  # for the Cachix caches: without nixos-raspberrypi here, the Pi kernel compiles
-  # instead of substituting. The non-Cachix upstreams (cache.nixos.org,
-  # install.determinate.systems, cache.numtide.com) and R2 are added through the
-  # Configure R2 substituter step's NIX_CONFIG `extra-substituters` /
-  # `extra-trusted-public-keys` instead, because a nix.conf `substituters =` line
-  # cannot drop an extra substituter. Parallelism: these are 4 vCPU / 16 GB
-  # runners and the checks, packages, devShells and formatter steps pass no `-j`,
-  # so nix-fast-build takes `max-jobs` from the nix configuration, while the
-  # example host keeps `--max-jobs 1` because priors' CPU-bound property tests
-  # time out at 10 m when they share the runner.
+  # for the Cachix caches, and every cachix.org entry of lib/caches.nix has to be
+  # listed here: the nix-cache check fails on an entry whose only sink is missing.
+  # nixos-raspberrypi stays listed for that and for Pi hosts built on this
+  # library, though no job here builds a Pi kernel. The non-Cachix upstreams
+  # (cache.nixos.org, install.determinate.systems, cache.numtide.com) and R2 are
+  # added through the Configure R2 substituter step's NIX_CONFIG
+  # `extra-substituters` / `extra-trusted-public-keys` instead, because a nix.conf
+  # `substituters =` line cannot drop an extra substituter. Parallelism: these are
+  # 4 vCPU / 16 GB runners and no step passes `-j`, so nix-fast-build takes
+  # `max-jobs` from the nix configuration.
   # SYNC: the cachix.org entries of lib/caches.nix, minus nix-community (the `name` of the two cachix-action steps).
   CACHIX_PULL_NAMES: vicinae,nix-amd-ai,wtc,noctalia,lazytmux,dispatcher,jovian-nixos,nixpkgs-unfree,yazi,nixos-raspberrypi
   # R2 cache (lib/caches.nix r2): public bucket name and S3 endpoint. The signing
@@ -147,16 +147,6 @@ jobs:
           NFB_JSON_DIR: ${{ runner.temp }}/logs/formatter.nix-json
         run: nix run --inputs-from "${TOOLS_FLAKE:-.}" nixpkgs#nix-fast-build -- --no-nom --nix "$GITHUB_WORKSPACE/scripts/update-bot/nix-json-tee" --skip-cached ${{ inputs.report && '--option keep-going true' || '' }} -f .#formatter.x86_64-linux 2>&1 | tee "$RUNNER_TEMP/logs/formatter.log"
 
-      # One job at a time: priors' CPU-bound property tests time out (10m) when they share
-      # the runner with parallel builds.
-      - name: Build example host
-        id: example
-        shell: bash
-        continue-on-error: ${{ inputs.report }}
-        env:
-          NFB_JSON_DIR: ${{ runner.temp }}/logs/example.nix-json
-        run: nix run --inputs-from "${TOOLS_FLAKE:-.}" nixpkgs#nix-fast-build -- --no-nom --nix "$GITHUB_WORKSPACE/scripts/update-bot/nix-json-tee" --skip-cached --max-jobs 1 ${{ inputs.report && '--option keep-going true' || '' }} -f .#nixosConfigurations.example.config.system.build.toplevel 2>&1 | tee "$RUNNER_TEMP/logs/example.log"
-
       # The checks were built or confirmed cached above; this keeps flake check's
       # structural validation of modules, overlays and apps without rebuilding.
       - name: Flake check (structure)
@@ -165,9 +155,9 @@ jobs:
         continue-on-error: ${{ inputs.report }}
         run: nix flake check -L --no-build 2>&1 | tee "$RUNNER_TEMP/logs/flake-check.log"
 
-      # Signs and uploads what this job built that no upstream cache serves (plus
-      # the Pi kernel outputs in aarch64-linux). Only with push-cache; the signing key
-      # and R2 write credentials exist in this step's environment alone.
+      # Signs and uploads what this job built that no upstream cache serves. Only
+      # with push-cache; the signing key and R2 write credentials exist in this
+      # step's environment alone.
       - name: Push to R2
         if: ${{ inputs.push-cache && !cancelled() }}
         continue-on-error: ${{ inputs.report }}
@@ -181,7 +171,7 @@ jobs:
         if: ${{ always() && inputs.report }}
         env:
           STEPS: ${{ toJSON(steps) }}
-        run: python3 scripts/update-bot/update_bot.py analyze --system x86_64-linux --job check --logs "$RUNNER_TEMP/logs" --steps-json "$STEPS" --expected-steps "substituter checks packages devshells formatter example flake-check" --base-dir "$RUNNER_TEMP/base" --out "$RUNNER_TEMP/report/report.json"
+        run: python3 scripts/update-bot/update_bot.py analyze --system x86_64-linux --job check --logs "$RUNNER_TEMP/logs" --steps-json "$STEPS" --expected-steps "substituter checks packages devshells formatter flake-check" --base-dir "$RUNNER_TEMP/base" --out "$RUNNER_TEMP/report/report.json"
 
       - name: Upload report
         if: ${{ always() && inputs.report }}
@@ -192,12 +182,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Native ARM build of the Raspberry Pi example host, kernel included, pushed to
-  # R2 so Pi hosts built on this library substitute it instead of compiling.
+  # ARM builds of the packages and dev shells, pushed to R2. No host here: a Pi
+  # host substitutes its kernel from nixos-raspberrypi.cachix.org.
   aarch64-linux:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04-arm
-    # A cold kernel build is long; GitHub's hard limit is 6 h.
+    # A cold build from source is long; GitHub's hard limit is 6 h.
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -230,7 +220,7 @@ jobs:
           # So the flake's nixConfig substituters (incl. nixos-raspberrypi) are used.
           extra-conf: accept-flake-config = true
 
-      # Informational only: shows whether a cold kernel build is short of disk.
+      # Informational only: shows whether a cold build is short of disk.
       # nothing-but-nix is not used: unverified on arm runners.
       - name: Disk space
         run: df -h
@@ -248,14 +238,6 @@ jobs:
         id: substituter
         continue-on-error: ${{ inputs.report }}
         run: python3 scripts/nix-cache/nix_cache.py substituter
-
-      - name: Build example Raspberry Pi 4 host
-        id: rpi4
-        shell: bash
-        continue-on-error: ${{ inputs.report }}
-        env:
-          NFB_JSON_DIR: ${{ runner.temp }}/logs/rpi4.nix-json
-        run: nix run --inputs-from "${TOOLS_FLAKE:-.}" nixpkgs#nix-fast-build -- --no-nom --nix "$GITHUB_WORKSPACE/scripts/update-bot/nix-json-tee" --skip-cached ${{ inputs.report && '--option keep-going true' || '' }} -f .#nixosConfigurations.example-rpi4.config.system.build.toplevel 2>&1 | tee "$RUNNER_TEMP/logs/rpi4.log"
 
       - name: Build packages
         id: arm-packages
@@ -275,9 +257,7 @@ jobs:
           NFB_JSON_DIR: ${{ runner.temp }}/logs/arm-devshells.nix-json
         run: nix run --inputs-from "${TOOLS_FLAKE:-.}" nixpkgs#nix-fast-build -- --no-nom --nix "$GITHUB_WORKSPACE/scripts/update-bot/nix-json-tee" --skip-cached ${{ inputs.report && '--option keep-going true' || '' }} -f .#devShells.aarch64-linux 2>&1 | tee "$RUNNER_TEMP/logs/arm-devshells.log"
 
-      # As in the check job: signed upload to R2, push-cache only; also force-includes
-      # the Pi kernel's out, dev and modules outputs. After a failed Pi build they
-      # are only substituted, never compiled a second time here.
+      # As in the check job: signed upload to R2, push-cache only.
       - name: Push to R2
         if: ${{ inputs.push-cache && !cancelled() }}
         continue-on-error: ${{ inputs.report }}
@@ -285,13 +265,13 @@ jobs:
           NIX_CACHE_SIGNING_KEY: ${{ secrets.NIX_CACHE_SIGNING_KEY }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: python3 scripts/nix-cache/nix_cache.py push --job aarch64-linux ${{ steps.rpi4.outcome != 'success' && '--no-build-pins' || '' }}
+        run: python3 scripts/nix-cache/nix_cache.py push --job aarch64-linux
 
       - name: Analyze failures
         if: ${{ always() && inputs.report }}
         env:
           STEPS: ${{ toJSON(steps) }}
-        run: python3 scripts/update-bot/update_bot.py analyze --system aarch64-linux --job aarch64-linux --logs "$RUNNER_TEMP/logs" --steps-json "$STEPS" --expected-steps "substituter rpi4 arm-packages arm-devshells" --base-dir "$RUNNER_TEMP/base" --out "$RUNNER_TEMP/report/report.json"
+        run: python3 scripts/update-bot/update_bot.py analyze --system aarch64-linux --job aarch64-linux --logs "$RUNNER_TEMP/logs" --steps-json "$STEPS" --expected-steps "substituter arm-packages arm-devshells" --base-dir "$RUNNER_TEMP/base" --out "$RUNNER_TEMP/report/report.json"
 
       - name: Upload report
         if: ${{ always() && inputs.report }}

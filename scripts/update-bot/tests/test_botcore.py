@@ -291,7 +291,7 @@ class ParseInternalJsonTest(unittest.TestCase):
 
 
 class FailedStepsTest(unittest.TestCase):
-    EXPECTED = ("checks", "packages", "example")
+    EXPECTED = ("checks", "packages", "formatter")
 
     def test_all_success(self):
         steps = {s: {"outcome": "success", "conclusion": "success"} for s in self.EXPECTED}
@@ -301,16 +301,16 @@ class FailedStepsTest(unittest.TestCase):
         steps = {
             "checks": {"outcome": "failure"},
             "packages": {"outcome": "skipped"},
-            "example": {"outcome": "cancelled"},
+            "formatter": {"outcome": "cancelled"},
         }
         self.assertEqual(botcore.failed_steps(steps, self.EXPECTED), list(self.EXPECTED))
 
     def test_missing_step(self):
         steps = {"checks": {"outcome": "success"}, "packages": {"outcome": "success"}}
-        self.assertEqual(botcore.failed_steps(steps, self.EXPECTED), ["example"])
+        self.assertEqual(botcore.failed_steps(steps, self.EXPECTED), ["formatter"])
 
     def test_empty_or_malformed_steps(self):
-        for steps in ({}, None, [], {"checks": "success", "packages": {}, "example": None}):
+        for steps in ({}, None, [], {"checks": "success", "packages": {}, "formatter": None}):
             with self.subTest(steps=steps):
                 self.assertEqual(botcore.failed_steps(steps, self.EXPECTED), list(self.EXPECTED))
 

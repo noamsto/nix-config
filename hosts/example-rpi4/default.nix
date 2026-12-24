@@ -1,7 +1,7 @@
 # Evaluation fixture for nixosModules.rpi, built with nixos-raspberrypi's
-# lib.nixosSystem (see flake-modules/nixos-systems.nix). CI builds its toplevel
-# and the kernel's headers (dev output), so Pi hosts on this library substitute
-# both from this repo's cache.
+# lib.nixosSystem (see flake-modules/nixos-systems.nix). CI no longer builds it;
+# a host substitutes the kernel from nixos-raspberrypi.cachix.org and compiles
+# what that cache lacks.
 {self}: {config, ...}: {
   imports = [
     self.nixosModules.rpi
@@ -28,7 +28,8 @@
 
   # nixos-raspberrypi's cache has the kernel's out and modules but not dev, so a
   # host building a dtbo or out-of-tree module would compile the kernel on the Pi.
-  # Pulling dev into the closure makes CI build it and push it to our cache.
+  # Pulling dev into the closure builds it here. Nothing pushes it to our cache:
+  # CI no longer builds this fixture, so a Pi host still compiles it itself.
   system.extraDependencies = [config.boot.kernelPackages.kernel.dev];
 
   system.stateVersion = "26.05";

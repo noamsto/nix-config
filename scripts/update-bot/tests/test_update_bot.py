@@ -82,9 +82,9 @@ class AnalyzeTest(unittest.TestCase):
 
     def stage(self, log: bool = True, capture: bool = True) -> None:
         if log:
-            shutil.copy(FIXTURES / "nix-fast-build-forged.log", self.logs / "example.log")
+            shutil.copy(FIXTURES / "nix-fast-build-forged.log", self.logs / "formatter.log")
         if capture:
-            dest = self.logs / "example.nix-json"
+            dest = self.logs / "formatter.nix-json"
             dest.mkdir()
             shutil.copy(FIXTURES / "nix-fast-build-forged.jsonl", dest / "nix.AAAAAA")
 
@@ -101,8 +101,8 @@ class AnalyzeTest(unittest.TestCase):
             system="x86_64-linux",
             job="check",
             logs=str(self.logs),
-            steps_json=json.dumps({"example": {"outcome": outcome}}),
-            expected_steps="example",
+            steps_json=json.dumps({"formatter": {"outcome": outcome}}),
+            expected_steps="formatter",
             base_dir=str(self.tmp),
             out=str(out),
         )
@@ -175,8 +175,8 @@ class AnalyzeTest(unittest.TestCase):
         ]
         for forged_name, genuine_name in (("nix.ZZZZZZ", "nix.AAAAAA"), ("nix.AAAAAA", "nix.ZZZZZZ")):
             with self.subTest(forged=forged_name):
-                shutil.rmtree(self.logs / "example.nix-json", ignore_errors=True)
-                dest = self.logs / "example.nix-json"
+                shutil.rmtree(self.logs / "formatter.nix-json", ignore_errors=True)
+                dest = self.logs / "formatter.nix-json"
                 dest.mkdir()
                 for name, lines in ((forged_name, forged_file), (genuine_name, genuine_file)):
                     (dest / name).write_text("".join(f"{line}\n" for line in lines))
@@ -192,7 +192,7 @@ class WrapperHopTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = pathlib.Path(tmp.name)
-        capture = self.tmp / "logs" / "example.nix-json"
+        capture = self.tmp / "logs" / "formatter.nix-json"
         capture.mkdir(parents=True)
         start = {"action": "start", "type": 105, "level": 3, "id": 1, "fields": [FOO, "", 1, 1]}
         built = f"error: Cannot build '{FOO}'.\n       Reason: builder failed with exit code 1."
@@ -214,8 +214,8 @@ class WrapperHopTest(unittest.TestCase):
             system="x86_64-linux",
             job="check",
             logs=str(self.tmp / "logs"),
-            steps_json=json.dumps({"example": {"outcome": "failure"}}),
-            expected_steps="example",
+            steps_json=json.dumps({"formatter": {"outcome": "failure"}}),
+            expected_steps="formatter",
             base_dir=base_dir,
             out=str(out),
         )
@@ -290,7 +290,7 @@ class WrapperHopTest(unittest.TestCase):
         self.assertIn("unmapped", f["why"])
 
     def test_dependent_not_reported_dependency_failed_does_not_map(self):
-        capture = self.tmp / "logs" / "example.nix-json" / "nix.AAAAAA"
+        capture = self.tmp / "logs" / "formatter.nix-json" / "nix.AAAAAA"
         kept = [line for line in capture.read_text().splitlines() if FOO_WRAPPED not in line]
         capture.write_text("".join(f"{line}\n" for line in kept))
         (f,) = self.analyze(self.wrapper_referrers, {FOO_WRAPPED: "foo"})

@@ -106,7 +106,8 @@ purpose, so its kernel stays cacheable.
 ```nix
 {
   inputs.nix-config.url = "github:noamsto/nix-config";
-  # Follow this flake's input so you get the exact kernel its CI caches.
+  # Follow this flake's input so you get the kernel nixos-raspberrypi.cachix.org
+  # serves.
   inputs.nixos-raspberrypi.follows = "nix-config/nixos-raspberrypi";
 
   outputs = {nixos-raspberrypi, nix-config, ...}: {
@@ -127,11 +128,13 @@ purpose, so its kernel stays cacheable.
 }
 ```
 
-CI builds `example-rpi4` natively on an `aarch64-linux` runner and pushes it from
-`main` to the R2 cache `nix-cache.stole.ro`. The R2 cache is signed with the project's own key and only
-receives paths no upstream cache serves, plus the Raspberry Pi kernel outputs.
-The `nixos-raspberrypi.cachix.org` cache is in
-`lib.caches` too.
+A Pi host gets its kernel from the `nixos-raspberrypi.cachix.org` cache that
+`lib.caches` lists: it serves the kernel's `out` and `modules` outputs, built by
+that flake's CI at the revision you follow. The kernel's `dev` output (the
+headers a dtbo or an out-of-tree module needs) is on no cache, so a host that
+needs it compiles the kernel itself. CI builds this repo's `aarch64-linux`
+packages and dev shells and pushes what no upstream cache serves from `main` to
+the R2 cache `nix-cache.stole.ro`, signed with the project's own key.
 
 ## Checking
 

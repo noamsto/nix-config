@@ -1,11 +1,11 @@
 name: Anonymous fetch
 
-# Own workflow so it runs beside the build, and only when an input can have changed.
+# Own workflow so it runs beside the build, and only when an input can have changed:
+# a pull request that touches them, or the weekly run. A merge adds no input, so
+# main does not run it.
 on:
   pull_request:
     paths: [flake.nix, flake.lock]
-  push:
-    branches: [main]
   schedule:
     # Weekly, so an input that went private or vanished upstream is still caught.
     - cron: "0 6 * * 1"
