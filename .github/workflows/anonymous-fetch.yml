@@ -1,8 +1,9 @@
 name: Anonymous fetch
 
 # Own workflow so it runs beside the build, and only when an input can have changed:
-# a pull request that touches them, or the weekly run. A merge adds no input, so
-# main does not run it.
+# a pull request that touches them, or the weekly run. A merge re-checks no input the
+# PR run had not already checked, and the bot's lock bumps land through a token merge
+# that starts no push run either, so the weekly run is what catches them afterwards.
 on:
   pull_request:
     paths: [flake.nix, flake.lock]
