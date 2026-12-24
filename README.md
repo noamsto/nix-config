@@ -137,8 +137,8 @@ headers a dtbo or an out-of-tree module needs) is on no upstream cache: the R2
 bucket still holds the copy earlier CI runs pushed, so a host substitutes it
 until the cache GC sweeps that copy, and compiles the kernel itself after. CI
 builds this repo's `aarch64-linux` packages and dev shells and pushes what no
-upstream cache serves from `main` to the R2 cache `nix-cache.stole.ro`, signed
-with the project's own key.
+upstream cache serves from `main` to the R2 cache `nix-cache.stole.ro`, which
+is signed with the project's own key.
 
 ## Checking
 
