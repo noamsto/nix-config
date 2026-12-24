@@ -206,6 +206,16 @@
         # assertions, daemons, launchers and the sudoers drop-in.
         darwin-agent-deploy-eval = import ../darwin/agent-deploy-eval-check.nix {inherit pkgs exampleDarwin;};
 
+        # The Tern remote service in a VM: private flags, tailnet address only,
+        # refused on the LAN and on trusted interfaces, one service with Tern's own.
+        tern-remote = import ../home/tern-remote-test.nix {inherit pkgs inputs;};
+
+        # The Tern remote option on and off, on NixOS and darwin.
+        tern-remote-eval = import ../home/tern-remote-eval-check.nix {
+          inherit pkgs exampleDarwin;
+          inherit (inputs.self.nixosConfigurations) example;
+        };
+
         # Runs the darwin deploy and rollback scripts against a fake profile tree.
         darwin-agent-deploy-scripts = import ../darwin/agent-deploy-scripts-check.nix {inherit pkgs;};
 

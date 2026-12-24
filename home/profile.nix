@@ -22,6 +22,8 @@
       (applyKeyed ./ai)
       # Self-gates: aarch64-darwin, desktop hosts on x86_64-linux.
       (applyKeyed ./tern.nix)
+      # Self-gates: nix-config.tern.remote.enable, headless hosts included.
+      (applyKeyed ./tern-remote.nix)
       (applyKeyed ./nix-tools)
       # Darwin-only config; self-gates with mkIf internally (referencing pkgs in
       # `imports` would infinite-recurse, so it can't be a lib.optionals guard).
