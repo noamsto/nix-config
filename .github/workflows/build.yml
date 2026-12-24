@@ -42,7 +42,7 @@ env:
   # so nix-fast-build takes `max-jobs` from the nix configuration, while the
   # example host keeps `--max-jobs 1` because priors' CPU-bound property tests
   # time out at 10 m when they share the runner.
-  # SYNC: the cachix.org entries of lib/caches.nix, minus nix-community (the `name` of the three cachix-action steps).
+  # SYNC: the cachix.org entries of lib/caches.nix, minus nix-community (the `name` of the two cachix-action steps).
   CACHIX_PULL_NAMES: vicinae,nix-amd-ai,wtc,noctalia,lazytmux,dispatcher,jovian-nixos,nixpkgs-unfree,yazi,nixos-raspberrypi
   # R2 cache (lib/caches.nix r2): public bucket name and S3 endpoint. The signing
   # key and write credentials reach only the Push to R2 steps.
