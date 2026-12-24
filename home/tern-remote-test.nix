@@ -24,7 +24,7 @@ in
       hostname = "host";
       nix-config.tern.remote.enable = true;
 
-      virtualisation.vlans = [1 2 3];
+      virtualisation.vlans = [1 2 4];
       networking = {
         interfaces.eth2.ipv4.addresses = lib.mkForce [];
         firewall.trustedInterfaces = ["eth3"];
@@ -50,7 +50,7 @@ in
     };
 
     nodes.peer = {lib, ...}: {
-      virtualisation.vlans = [1 2 3];
+      virtualisation.vlans = [1 2 4];
       networking.interfaces.eth2.ipv4.addresses = lib.mkForce [
         {
           address = "100.64.0.9";
@@ -68,7 +68,7 @@ in
       keys = "/home/alice/.config/tern/authorized_keys"
       tailnet6 = "fd7a:115c:a1e0::1"
       lan6 = "2001:db8:1::1"
-      trusted6 = "2001:db8:3::1"
+      trusted6 = "2001:db8:4::1"
       flags = "remote serve --user --relay none --no-stun --no-portmap"
 
 
@@ -154,7 +154,7 @@ in
           public = peer.succeed("cat /home/alice/.ssh/id_ed25519.pub").strip()
           for address in [
               "100.64.0.1", "100.64.0.7", tailnet6,
-              "192.168.1.1", "192.168.3.1", lan6, trusted6,
+              "192.168.1.1", "192.168.4.1", lan6, trusted6,
           ]:
               peer.succeed(alice(f"tern remote trust [{address}]:8376 {key['fingerprint']}")
                            if ":" in address
@@ -172,7 +172,7 @@ in
       with subtest("unreachable from the LAN and from a trusted interface"):
           for address, address6, dev in [
               ("192.168.1.1", lan6, "eth1"),
-              ("192.168.3.1", trusted6, "eth3"),
+              ("192.168.4.1", trusted6, "eth3"),
           ]:
               check_refused("iptables", address)
               check_refused("ip6tables", f"[{address6}]:8376")
