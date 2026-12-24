@@ -34,14 +34,14 @@ env:
   # flake's nixConfig does not apply. extraPullNames is the only route that sticks
   # for the Cachix caches, and every cachix.org entry of lib/caches.nix has to be
   # listed here: the nix-cache check fails on an entry whose only sink is missing.
-  # nixos-raspberrypi stays listed for that alone, though no job here builds a Pi
-  # kernel. The non-Cachix upstreams
-  # (cache.nixos.org, install.determinate.systems, cache.numtide.com) and R2 are
-  # added through the Configure R2 substituter step's NIX_CONFIG
-  # `extra-substituters` / `extra-trusted-public-keys` instead, because a nix.conf
-  # `substituters =` line cannot drop an extra substituter. Parallelism: these are
-  # 4 vCPU / 16 GB runners and no step passes `-j`, so nix-fast-build takes
-  # `max-jobs` from the nix configuration.
+  # nixos-raspberrypi is listed only to satisfy that one-sink rule (every
+  # cachix.org entry of lib/caches.nix needs a sink); no job here builds a Pi
+  # kernel. The non-Cachix upstreams (cache.nixos.org, install.determinate.systems,
+  # cache.numtide.com) and R2 are added through the Configure R2 substituter step's
+  # NIX_CONFIG `extra-substituters` / `extra-trusted-public-keys` instead, because
+  # a nix.conf `substituters =` line cannot drop an extra substituter.
+  # Parallelism: these are 4 vCPU / 16 GB runners and no step passes `-j`, so
+  # nix-fast-build takes `max-jobs` from the nix configuration.
   # SYNC: the cachix.org entries of lib/caches.nix, minus nix-community (the `name` of the two cachix-action steps).
   CACHIX_PULL_NAMES: vicinae,nix-amd-ai,wtc,noctalia,lazytmux,dispatcher,jovian-nixos,nixpkgs-unfree,yazi,nixos-raspberrypi
   # R2 cache (lib/caches.nix r2): public bucket name and S3 endpoint. The signing

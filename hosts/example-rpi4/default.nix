@@ -28,8 +28,9 @@
 
   # nixos-raspberrypi's cache has the kernel's out and modules but not dev, so a
   # host building a dtbo or out-of-tree module would compile the kernel on the Pi.
-  # Pulling dev into the closure builds it here. Nothing pushes it to our cache:
-  # CI no longer builds this fixture, so a Pi host still compiles it itself.
+  # Pulling dev into the closure builds it here. Nothing pushes it to our cache
+  # any more: R2 holds the copy earlier CI runs pushed until the cache GC sweeps
+  # it, and a Pi host compiles the kernel itself after that.
   system.extraDependencies = [config.boot.kernelPackages.kernel.dev];
 
   system.stateVersion = "26.05";
