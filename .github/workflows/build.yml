@@ -195,7 +195,9 @@ jobs:
   # Only what the Mac uses: its packages, no checks, devShells or formatter.
   darwin:
     if: ${{ !github.event.repository.private }}
-    runs-on: macos-latest
+    # Pinned to avoid macOS 26 runner capacity shortages ("job was not acquired by Runner");
+    # revisit once resolved: https://github.com/orgs/community/discussions/211885
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
