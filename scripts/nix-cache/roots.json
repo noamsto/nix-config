@@ -10,11 +10,6 @@
     ],
     "pins": []
   },
-  "darwin": {
-    "system": "aarch64-darwin",
-    "roots": ["packages.aarch64-darwin"],
-    "pins": []
-  },
   "aarch64-linux": {
     "system": "aarch64-linux",
     "roots": [

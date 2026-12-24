@@ -11,8 +11,8 @@ NP_BASE = "31ecbaca1bdefa45dffc409f0250bd8039ea0010"
 NP_NEW = "0bb2eed9d6b7b1c9e3d4f5a6b7c8d9e0f1a2b3c4"
 TODAY = "2026-11-05"
 RUN = "https://github.com/noamsto/nix-config/actions/runs/1"
-JOBS = ["check", "darwin", "aarch64-linux"]
-SYSTEMS = {"check": "x86_64-linux", "darwin": "aarch64-darwin", "aarch64-linux": "aarch64-linux"}
+JOBS = ["check", "aarch64-linux"]
+SYSTEMS = {"check": "x86_64-linux", "aarch64-linux": "aarch64-linux"}
 
 
 def text(name: str) -> str:
@@ -742,7 +742,7 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(hello["failedAt"], NP_NEW)
 
     def test_same_attr_on_two_systems_pinned_once(self):
-        got = self.decide(reports({"check": [failure("btop")], "darwin": [failure("btop")]}))
+        got = self.decide(reports({"check": [failure("btop")], "aarch64-linux": [failure("btop")]}))
         self.assertEqual([p["attr"] for p in got["pins"]["pins"]].count("btop"), 1)
 
     def test_nixpkgs_attempt_repins(self):
@@ -788,7 +788,7 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(self.decide(reports(), nixpkgs_moved=False)["action"], "land")
 
     def test_missing_report_blocks(self):
-        got = self.decide(reports(jobs=["check", "darwin"]))
+        got = self.decide(reports(jobs=["check"]))
         self.assertEqual(got["action"], "block")
         self.assertEqual(got["why"], "missing report: aarch64-linux")
 
@@ -928,7 +928,7 @@ class RenderIssueBodyTest(unittest.TestCase):
     def test_hold_line_and_excerpt(self):
         reps = {
             "combined": reports({"check": [failure("btop", logExcerpt="error: Cannot build 'x'.")]}),
-            "nixpkgs": reports({"darwin": [failure(None, leaf=False, why="step packages failed")]}),
+            "nixpkgs": reports({"aarch64-linux": [failure(None, leaf=False, why="step packages failed")]}),
         }
         body = botcore.render_issue_body(
             final=botcore.finalize({"combined": "block", "nixpkgs": "block", "inputs": ""}),

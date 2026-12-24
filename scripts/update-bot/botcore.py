@@ -251,8 +251,9 @@ def locked_rev(lock: dict, name: str) -> str | None:
 
 GREEN_CONCLUSIONS = ("success", "skipped", "neutral")
 MAX_PROBES = 4
-# The systems this flake builds that an upstream cache must serve.
-CACHE_SYSTEMS = ("x86_64-linux", "aarch64-darwin")
+# Systems an upstream cache must serve before a cache-gated input moves.
+# CI no longer builds aarch64-darwin, so the gate probes Linux only.
+CACHE_SYSTEMS = ("x86_64-linux",)
 
 
 class Target(TypedDict):

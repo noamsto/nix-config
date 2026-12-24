@@ -2091,7 +2091,7 @@ class RootsTest(unittest.TestCase):
 class WorkflowWiringTest(unittest.TestCase):
     """The substituter assertion must be able to fail in front of the bot.
 
-    The three Configure R2 substituter steps carry
+    The Configure R2 substituter steps carry
     `continue-on-error: ${{ inputs.report }}`, so on exactly the bot runs a
     failed assertion does not fail the job; it reaches `decide` only if the
     step has an `id:` and that id is in the same job's

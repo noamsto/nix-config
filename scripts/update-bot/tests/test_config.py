@@ -3,7 +3,7 @@
 .github/upstreams.json maps a source repo to the root input that pins it.
 .github/consumers.json is empty by default; the CASCADE_CONSUMERS secret
 supplies recipients this public repo must not name. .github/cache-gate.json
-names the inputs whose upstream cache must serve every system. The nix check
+names the inputs whose upstream cache must serve every CACHE_SYSTEMS entry. The nix check
 copies these, lib/caches.nix and flake.lock into src/, so look there first and
 fall back to the repo tree.
 """
