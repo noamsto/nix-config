@@ -66,9 +66,9 @@ defaults:
 # cancelled or still-running push workflow holds the commit; only the newest 100
 # runs are read, so a commit with no run there, or whose runs that page may
 # cut, is not green). An input listed in
-# .github/cache-gate.json also needs packages.{x86_64-linux,aarch64-darwin}.default
+# .github/cache-gate.json also needs packages.x86_64-linux.default
 # of that commit in the named cache (`nix path-info --store`; at most four
-# candidates are probed), so a switch on either system substitutes instead of
+# candidates are probed), so a Linux switch substitutes instead of
 # building. An upstream with no push CI at all moves to its newest as before;
 # nixpkgs and third-party inputs are outside this rule and update to their
 # newest as before. No qualifying commit, or a

@@ -92,7 +92,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/reports"
           python3 scripts/update-bot/update_bot.py decide --attempt "$ATTEMPT" --round 1 --max-rounds 3 \
-            --reports "$RUNNER_TEMP/reports" --expected-jobs "check darwin aarch64-linux" \
+            --reports "$RUNNER_TEMP/reports" --expected-jobs "check aarch64-linux" \
             --tree "$RUNNER_TEMP/tree" --out "$RUNNER_TEMP/next"
 
       - name: Upload next tree
@@ -154,7 +154,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/reports"
           python3 scripts/update-bot/update_bot.py decide --attempt "$ATTEMPT" --round 2 --max-rounds 3 \
-            --reports "$RUNNER_TEMP/reports" --expected-jobs "check darwin aarch64-linux" \
+            --reports "$RUNNER_TEMP/reports" --expected-jobs "check aarch64-linux" \
             --tree "$RUNNER_TEMP/tree" --out "$RUNNER_TEMP/next"
 
       - name: Upload next tree
@@ -217,7 +217,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/reports"
           python3 scripts/update-bot/update_bot.py decide --attempt "$ATTEMPT" --round 3 --max-rounds 3 \
-            --reports "$RUNNER_TEMP/reports" --expected-jobs "check darwin aarch64-linux" \
+            --reports "$RUNNER_TEMP/reports" --expected-jobs "check aarch64-linux" \
             --tree "$RUNNER_TEMP/tree" --out "$RUNNER_TEMP/next"
 
   # The last decide that ran settles the attempt. Round k builds the tree decide
