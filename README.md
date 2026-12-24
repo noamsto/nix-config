@@ -101,7 +101,9 @@ Build the host with `nixos-raspberrypi.lib.nixosSystem` (not
 `nixpkgs.lib.nixosSystem`): the board modules need the `nixos-raspberrypi`
 specialArg it injects. `hosts/example-rpi4` is the complete reference. It
 evaluates this repo's modules against nixos-raspberrypi's own nixpkgs, on
-purpose, so its kernel stays cacheable.
+purpose, so its kernel stays cacheable. Its `system.extraDependencies` line
+pulls the kernel's `dev` output into the closure for anything that builds dtbos
+or out-of-tree modules: drop that line if yours builds neither.
 
 ```nix
 {
@@ -131,10 +133,12 @@ purpose, so its kernel stays cacheable.
 A Pi host gets its kernel from the `nixos-raspberrypi.cachix.org` cache that
 `lib.caches` lists: it serves the kernel's `out` and `modules` outputs, built by
 that flake's CI at the revision you follow. The kernel's `dev` output (the
-headers a dtbo or an out-of-tree module needs) is on no cache, so a host that
-needs it compiles the kernel itself. CI builds this repo's `aarch64-linux`
-packages and dev shells and pushes what no upstream cache serves from `main` to
-the R2 cache `nix-cache.stole.ro`, signed with the project's own key.
+headers a dtbo or an out-of-tree module needs) is on no upstream cache: the R2
+bucket still holds the copy earlier CI runs pushed, so a host substitutes it
+until the cache GC sweeps that copy, and compiles the kernel itself after. CI
+builds this repo's `aarch64-linux` packages and dev shells and pushes what no
+upstream cache serves from `main` to the R2 cache `nix-cache.stole.ro`, signed
+with the project's own key.
 
 ## Checking
 

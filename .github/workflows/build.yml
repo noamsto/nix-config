@@ -34,8 +34,8 @@ env:
   # flake's nixConfig does not apply. extraPullNames is the only route that sticks
   # for the Cachix caches, and every cachix.org entry of lib/caches.nix has to be
   # listed here: the nix-cache check fails on an entry whose only sink is missing.
-  # nixos-raspberrypi stays listed for that and for Pi hosts built on this
-  # library, though no job here builds a Pi kernel. The non-Cachix upstreams
+  # nixos-raspberrypi stays listed for that alone, though no job here builds a Pi
+  # kernel. The non-Cachix upstreams
   # (cache.nixos.org, install.determinate.systems, cache.numtide.com) and R2 are
   # added through the Configure R2 substituter step's NIX_CONFIG
   # `extra-substituters` / `extra-trusted-public-keys` instead, because a nix.conf
