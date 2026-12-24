@@ -252,7 +252,6 @@ def locked_rev(lock: dict, name: str) -> str | None:
 GREEN_CONCLUSIONS = ("success", "skipped", "neutral")
 MAX_PROBES = 4
 # Systems an upstream cache must serve before a cache-gated input moves.
-# CI no longer builds aarch64-darwin, so the gate probes Linux only.
 CACHE_SYSTEMS = ("x86_64-linux",)
 
 
