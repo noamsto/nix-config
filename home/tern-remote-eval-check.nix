@@ -12,7 +12,8 @@
 
   enable = sys: extra: sys.extendModules {modules = [{nix-config.tern.remote.enable = true;} extra];};
   hm = sys: sys.config.home-manager.users.${sys.config.username};
-  hasTern = sys: lib.any (p: lib.getName p == "tern") (hm sys).home.packages;
+  hasPackage = name: sys: lib.any (p: lib.getName p == name) (hm sys).home.packages;
+  hasTern = hasPackage "tern";
   failed = sys: lib.filter (lib.hasPrefix prefix) (map (a: a.message) (lib.filter (a: !a.assertion) sys.config.assertions));
   portRules = sys: lib.filterAttrs (_: i: lib.elem 8376 i.allowedUDPPorts) sys.config.networking.firewall.allInterfaces;
 
@@ -22,12 +23,13 @@
 
   cases = {
     "off: no unit" = !((hm example).systemd.user.services ? tern-remote);
+    "off: no settings seed on a headless host" = !((hm example).home.activation ? seedTernSettings);
     "off: no agent" = !((hm exampleDarwin).launchd.agents ? tern-remote);
     "off: no package on a headless host" = !hasTern example;
     "off: no firewall rule" = portRules example == {} && !lib.hasInfix "8376" example.config.networking.firewall.extraCommands;
 
     "on: headless host gets Tern" = example.config.desktop.mode == "none" && hasTern on;
-    "on: no settings seed on a headless host" = !((hm on).home.activation ? seedTernSettings);
+    "on: headless host gets Node for agent chats" = hasPackage "nodejs" on;
     "on: opened on tailscale0 alone" = lib.attrNames (portRules on) == ["tailscale0"];
     "on: no failed assertion" = failed on == [];
     "on: private flags" = lib.hasInfix "remote serve --user --relay none --no-stun --no-portmap --access" (toString unit.Service.ExecStart);
@@ -65,10 +67,18 @@
   '';
 in
   assert lib.assertMsg (broken == []) "tern-remote: ${lib.concatStringsSep "; " broken}";
-    pkgs.runCommand "tern-remote-eval" {nativeBuildInputs = [pkgs.gawk pkgs.procps serve];} ''
+    pkgs.runCommand "tern-remote-eval" {
+      nativeBuildInputs = [pkgs.gawk pkgs.jq pkgs.procps serve];
+      seedActivation = (hm on).home.activation.seedTernSettings.data;
+    } ''
       expect() {
         [ "$1" = "$2" ] || { echo "expected '$1', got '$2'" >&2; exit 1; }
       }
+      seed=$(grep -o '/nix/store/[^ ]*-tern-seed-settings.json' <<< "$seedActivation")
+      # Host preferences only: a window's fonts and keys are its own machine's.
+      expect '["agents","auto_update","crash_reports","shell","update_tools"]' "$(jq -c keys "$seed")"
+      expect true "$(jq .agents.auto_acp "$seed")"
+
       lookup="gawk -f ${./tern-tailnet-utun.awk}"
       expect 100.101.102.103 "$($lookup ${ifconfig})"
       expect "" "$(head -n 5 ${ifconfig} | $lookup)"

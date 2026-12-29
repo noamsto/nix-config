@@ -7,6 +7,9 @@
 }: let
   inherit (pkgs.stdenv.hostPlatform) system;
   isDarwin = system == "aarch64-darwin";
+  isLinux = system == "x86_64-linux";
+  hasWindow = isDarwin || (isLinux && osConfig.desktop.mode != "none");
+  servesRemote = isLinux && osConfig.nix-config.tern.remote.enable;
 
   configDir =
     if isDarwin
@@ -48,10 +51,24 @@
     (builtins.any (p: lib.getName p == "hermes-agent") osConfig.environment.systemPackages)
     (agent "hermes" "Hermes" "/run/current-system/sw/bin/hermes" ["acp"]);
 
-  seedSettings = pkgs.writeText "tern-seed-settings.json" (builtins.toJSON {
+  # Tern reads these from the machine the programs run on, the rest from the
+  # one showing the window (`#[side]` in its settings.rs).
+  hostSettings = {
     auto_update = false;
     update_tools = false;
     crash_reports = false;
+
+    shell = "${profileBin}/fish";
+
+    # Typed claude and agy open as chats; inside tmux they keep their own
+    # interface, as Tern passes through when TMUX is set.
+    agents = {
+      auto_acp = true;
+      custom = customAgents;
+    };
+  };
+
+  windowSettings = {
     tmux_status = false;
 
     theme = "System";
@@ -62,18 +79,10 @@
     font_family = "${kitty.font_family}, CaskaydiaCove Nerd Font Mono";
     font_size = fontSize;
 
-    shell = "${profileBin}/fish";
-
     # Tern reads the capitalised name only.
     tabs = "Vertical";
     tab_activity = true;
 
-    # Typed claude and agy open as chats; inside tmux they keep their own
-    # interface, as Tern passes through when TMUX is set.
-    agents = {
-      auto_acp = true;
-      custom = customAgents;
-    };
     # Without it an agent block runs omp, which is not installed.
     agent_command = "tern acp claude";
 
@@ -117,7 +126,11 @@
         "r" = "reload_config";
         "?" = "show_commands";
       };
-  });
+  };
+
+  seedSettings =
+    pkgs.writeText "tern-seed-settings.json" (builtins.toJSON
+      (hostSettings // lib.optionalAttrs hasWindow windowSettings));
 
   tern-seed = pkgs.writeShellApplication {
     name = "tern-seed";
@@ -125,7 +138,7 @@
     text = builtins.readFile ./tern-seed.sh;
   };
 in {
-  config = lib.mkIf (isDarwin || (system == "x86_64-linux" && osConfig.desktop.mode != "none")) {
+  config = lib.mkIf (hasWindow || servesRemote) {
     home.packages = [
       inputs.self.packages.${system}.tern
       # Tern installs and runs its Claude adapter with node from PATH.
@@ -143,7 +156,7 @@ in {
     # Tern draws no bidi and reports TERM=xterm-kitty, so tmux has to lay
     # Hebrew out itself. kitty shares that TERM and sets force_ltr, so visual
     # order is right there too.
-    programs.tmux-og.extraConfig = "set -as terminal-features ',xterm-kitty:bidi'";
+    programs.tmux-og.extraConfig = lib.mkIf hasWindow "set -as terminal-features ',xterm-kitty:bidi'";
 
     # Apps opened from Finder or a launch agent don't go through the CLI
     # wrapper, and setting the variable inside the bundle would break its
