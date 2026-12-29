@@ -339,6 +339,15 @@ in {
     '';
   };
 
+  # Both units start from default.target, and the first one to run creates the
+  # tmux server: it must be tmux-startup, which starts the configured build.
+  systemd.user.services = lib.mkIf (pkgs.stdenv.hostPlatform.isLinux && config.programs.dispatcher.superAgent.service.enable) {
+    dispatcher-super.Unit = {
+      After = ["tmux-startup.service"];
+      Wants = ["tmux-startup.service"];
+    };
+  };
+
   programs.claude-code = {
     enable = true;
     package = claude-wrapper;
