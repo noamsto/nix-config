@@ -414,7 +414,9 @@
           Run Tern's per-user remote service, so the user's paired devices can
           open its sessions over Tailscale: no relay, no public address lookup,
           no router port mapping. Anyone who logs in to it gets a shell as the
-          user. Works with `desktop.mode = "none"`.
+          user. Works with `desktop.mode = "none"`, where it also installs
+          Node.js and seeds the shell and agent settings Tern's agent chats
+          need.
 
           Login is by key only, from Tern's own `authorized_keys`
           (`~/.config/tern`, on macOS `~/Library/Application Support/Tern`),
