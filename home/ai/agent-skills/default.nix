@@ -72,11 +72,6 @@
         structure = "link";
         dest = ".claude/skills";
       };
-      cursor = {
-        enable = true;
-        structure = "link";
-        dest = ".cursor/skills";
-      };
     };
   };
 }

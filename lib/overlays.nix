@@ -64,7 +64,7 @@ inputs: [
   })
 
   (final: _prev: {
-    inherit (inputs.llm-agents.packages.${final.stdenv.hostPlatform.system}) antigravity-cli claude-code cursor-agent pi;
+    inherit (inputs.llm-agents.packages.${final.stdenv.hostPlatform.system}) antigravity-cli claude-code omp pi;
   })
 
   inputs.mcp-servers-nix.overlays.default

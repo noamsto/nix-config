@@ -89,7 +89,7 @@
       };
     };
 in {
-  # Base MCPs - npx-style (avoids embedding deps that collide with cursor-agent)
+  # Base MCPs - npx-style
   # Used by claude-code, amp, cursor (flat attribute)
   base = {
     context7 = {

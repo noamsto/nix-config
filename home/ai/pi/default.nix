@@ -241,13 +241,13 @@ in {
   programs.hookyard.manifests = [piGuards.manifest piGuards.dispatcherManifest];
 
   home = {
-    packages = [pi-wrapper pi-bolt-wrapper];
+    # omp (Oh My Pi, a pi fork) is installed unwrapped, for evaluation.
+    packages = [pi-wrapper pi-bolt-wrapper pkgs.omp];
 
     # Global instructions. pi's only machine-wide context channel: it reads
     # ~/.pi/agent/AGENTS.md plus AGENTS.md/CLAUDE.md walking up from cwd, and
     # does NOT expand the @import that pulls this file into ~/.claude/CLAUDE.md.
-    # Out-of-store symlink so it stays editable, same file codex symlinks and
-    # cursor loads as a rule.
+    # Out-of-store symlink so it stays editable, same file codex symlinks.
     file = {
       ".pi/agent/AGENTS.md".source =
         config.lib.file.mkOutOfStoreSymlink "${osConfig.nix-config.checkoutPath}/home/ai/AGENTS.shared.md";

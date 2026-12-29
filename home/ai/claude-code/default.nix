@@ -264,7 +264,7 @@ in {
       # 32-core host: 16 weight units ≈ 8 standard workers machine-wide; the
       # load-average gate (1-min load > cores) still refuses new workers.
       fleetBudget = 16;
-      engines = ["claude" "pi" "cursor" "agy"];
+      engines = ["claude" "pi" "agy"];
       openrouter = {
         inherit (osConfig.nix-config.ai.openrouter) keyFile;
       };
@@ -290,8 +290,7 @@ in {
         ".claude/CLAUDE.md".source =
           config.lib.file.mkOutOfStoreSymlink "${osConfig.nix-config.checkoutPath}/home/ai/claude-code/CLAUDE.global.md";
         # Engine-neutral conventions imported by CLAUDE.global.md via
-        # @~/.claude/AGENTS.shared.md. The same file backs ~/.cursor/rules
-        # (see ../cursor).
+        # @~/.claude/AGENTS.shared.md.
         ".claude/AGENTS.shared.md".source =
           config.lib.file.mkOutOfStoreSymlink "${osConfig.nix-config.checkoutPath}/home/ai/AGENTS.shared.md";
         # Profile overlay imported by CLAUDE.global.md via @~/.claude/CLAUDE.profile.md.
@@ -300,7 +299,6 @@ in {
           config.lib.file.mkOutOfStoreSymlink "${osConfig.nix-config.checkoutPath}/home/ai/claude-code/CLAUDE.personal.md";
         ".claude/settings.json".source =
           config.lib.file.mkOutOfStoreSymlink "${osConfig.nix-config.checkoutPath}/home/ai/claude-code/settings.json";
-        # Mirrored to ~/.cursor/agents from the cursor module.
         ".claude/agents".source = agents;
         ".claude/commands".source =
           config.lib.file.mkOutOfStoreSymlink "${osConfig.nix-config.checkoutPath}/home/ai/claude-code/commands";
