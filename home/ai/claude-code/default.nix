@@ -339,12 +339,14 @@ in {
     '';
   };
 
-  # Both units start from default.target, and the first one to run creates the
-  # tmux server: it must be tmux-startup, which starts the configured build.
+  # Order dispatcher-super after tmux-startup, which creates the tmux server.
+  # Wants= is serverMode-only: on a desktop tmux-startup binds
+  # graphical-session.target, and pulling it in would start the graphical
+  # session before the compositor (see houston's WantedBy switch).
   systemd.user.services = lib.mkIf (pkgs.stdenv.hostPlatform.isLinux && config.programs.dispatcher.superAgent.service.enable) {
     dispatcher-super.Unit = {
       After = ["tmux-startup.service"];
-      Wants = ["tmux-startup.service"];
+      Wants = lib.optional (osConfig.machine.serverMode or false) "tmux-startup.service";
     };
   };
 
