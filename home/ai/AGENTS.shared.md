@@ -28,7 +28,9 @@ external contributor handling.
 ## Finishing work
 
 Staging and committing are authorized without confirmation. Finish branches
-with push + PR, assigned via `gh pr create --assignee @me`, without asking.
+by merging into the default branch locally and pushing it, without asking.
+Open a PR (`gh pr create --assignee @me`) only when asked, or when the repo
+rejects the push or belongs to someone else.
 Ask only when the direction remains undecided (e.g. a spike). Never add
 `Generated with Claude Code` lines or AI `Co-Authored-By` trailers to commits,
 PRs or issues.
