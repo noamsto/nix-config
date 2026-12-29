@@ -1,9 +1,7 @@
 {
   lib,
   stdenv,
-  stdenvNoCC,
   fetchurl,
-  unzip,
   autoPatchelfHook,
   copyDesktopItems,
   makeDesktopItem,
@@ -18,7 +16,8 @@
   libx11,
   libxshmfence,
 }:
-# Prebuilt x86_64-linux and aarch64-darwin releases from stencil-hq/tern.
+# Prebuilt x86_64-linux release from stencil-hq/tern. macOS gets our fork
+# instead (the `tern` flake input).
 # Verify bumps against Stencil's signed manifest before updating the hash:
 #   https://build.stencil.so/web/tern/<version>/tern-build-manifest.txt{,.sig}
 # (domain prefix "stencil.build-manifest.v1\n", key in upstream install.sh /
@@ -37,37 +36,10 @@ let
     license = lib.licenses.mit;
     sourceProvenance = [lib.sourceTypes.binaryNativeCode];
     mainProgram = "tern";
-    platforms = ["x86_64-linux" "aarch64-darwin"];
+    platforms = ["x86_64-linux"];
   };
-
-  darwin = stdenvNoCC.mkDerivation {
-    pname = "tern";
-    inherit version meta;
-
-    src = fetchurl {
-      url = "${releaseUrl}-macos-arm64.zip";
-      hash = "sha256-PCMUZ3bxKszicPsjy9VoLbefjQKiwEewQmtz1YG3k9U=";
-    };
-
-    sourceRoot = ".";
-
-    nativeBuildInputs = [unzip makeWrapper];
-
-    # The bundle is Developer ID signed and notarized: copy it as is. Any
-    # change inside it (stripping, wrapping its binary) breaks the signature,
-    # so the CLI wrapper lives outside.
-    installPhase = ''
-      runHook preInstall
-      mkdir -p $out/Applications
-      cp -R Tern.app $out/Applications/
-      makeWrapper $out/Applications/Tern.app/Contents/MacOS/tern $out/bin/tern ${noCrashReports}
-      runHook postInstall
-    '';
-
-    dontFixup = true;
-  };
-
-  linux = stdenv.mkDerivation {
+in
+  stdenv.mkDerivation {
     pname = "tern";
     inherit version meta;
 
@@ -129,8 +101,4 @@ let
     postFixup = ''
       wrapProgram $out/bin/tern ${noCrashReports}
     '';
-  };
-in
-  if stdenv.hostPlatform.isDarwin
-  then darwin
-  else linux
+  }

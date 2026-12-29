@@ -221,6 +221,12 @@
     # substituting from lazytmux.cachix.org.
     tmux-og.url = "github:noamsto/tmux-og";
 
+    # Tern for macOS: our fork, for right-to-left text in the terminal
+    # (stencil-hq/tern#582 and #1714 are open upstream). Pinned to a rev, as
+    # nothing caches it and every bump compiles it locally (~20 min). No
+    # nixpkgs.follows, for the same reason.
+    tern.url = "github:noamsto/tern/bfa7ec5634bf9078e9e1557254e20b8a54c26f9d";
+
     # agent-smith CC plugin engine (extractor/analyst/applier binaries); the
     # plugin itself is enabled via settings.json's extraKnownMarketplaces.
     # Frozen (pins.json frozenInputs): the public repo is archived, and work

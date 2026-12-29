@@ -3,7 +3,11 @@
   inputs,
   ...
 }: {
-  perSystem = {pkgs, ...}: let
+  perSystem = {
+    pkgs,
+    system,
+    ...
+  }: let
     piExtensions = pkgs.callPackage ./pi-extensions {};
     pi-bolt = pkgs.callPackage ./pi-bolt {};
     silero-vad = pkgs.callPackage ./silero-vad.nix {};
@@ -70,6 +74,7 @@
       // lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
         lemonade-macos = pkgs.callPackage ./lemonade-macos.nix {};
         ytm-rs-macos = pkgs.callPackage ./ytm-rs-macos.nix {};
+        inherit (inputs.tern.packages.${system}) tern;
       }
       // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
         claude-squad = pkgs.callPackage ./claude-squad {};
@@ -78,12 +83,10 @@
         inherit voxtype-gemini;
         inherit (pkgs) ytm-rs;
       }
-      # AirConnect ships an x86_64-linux-only derivation here and Tern has no
-      # aarch64-linux one (meta.platforms), so evaluating them elsewhere fails.
+      # AirConnect and Tern ship x86_64-linux-only derivations here
+      # (meta.platforms), so evaluating them elsewhere fails.
       // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
         airconnect = pkgs.callPackage ./airconnect.nix {};
-      }
-      // lib.optionalAttrs (lib.elem pkgs.stdenv.hostPlatform.system ["x86_64-linux" "aarch64-darwin"]) {
         tern = pkgs.callPackage ./tern.nix {};
       };
   };

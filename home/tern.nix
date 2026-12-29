@@ -153,8 +153,9 @@ in {
         warnEcho "tern-seed failed; Tern's settings were not updated"
     '';
 
-    # Tern draws no bidi and reports TERM=xterm-kitty, so tmux has to lay
-    # Hebrew out itself. kitty shares that TERM and sets force_ltr, so visual
+    # Upstream's Tern (Linux) draws no bidi and reports TERM=xterm-kitty, so
+    # tmux has to lay Hebrew out itself; our fork (macOS) leaves it to tmux
+    # while attached. kitty shares that TERM and sets force_ltr, so visual
     # order is right there too.
     programs.tmux-og.extraConfig = lib.mkIf hasWindow "set -as terminal-features ',xterm-kitty:bidi'";
 
