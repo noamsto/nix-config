@@ -82,6 +82,8 @@ in {
         RestartPreventExitStatus = 2;
         # The session daemon, and so every shell in it, outlives the service.
         KillMode = "process";
+        # Otherwise one program running out of memory stops the whole service.
+        OOMPolicy = "continue";
         TimeoutStopSec = 10;
       };
       Install.WantedBy = ["default.target"];

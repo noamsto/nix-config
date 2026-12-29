@@ -24,7 +24,7 @@
 # (domain prefix "stencil.build-manifest.v1\n", key in upstream install.sh /
 # app/tern/src/signed.rs) and GitHub's SHA256SUMS.txt.
 let
-  version = "1.0.2";
+  version = "1.0.7";
   releaseUrl = "https://github.com/stencil-hq/tern/releases/download/v${version}/Tern-${version}";
 
   # Suppress crash/freeze uploads across every Tern process (GUI, daemon,
@@ -46,7 +46,7 @@ let
 
     src = fetchurl {
       url = "${releaseUrl}-macos-arm64.zip";
-      hash = "sha256-PCMUZ3bxKszicPsjy9VoLbefjQKiwEewQmtz1YG3k9U=";
+      hash = "sha256-nD3PeN/vEZZrqRGl2kl6DQjQnP2Rx+5zHzub2MHlufk=";
     };
 
     sourceRoot = ".";
@@ -73,7 +73,7 @@ let
 
     src = fetchurl {
       url = "${releaseUrl}-linux-x86_64.tar.gz";
-      hash = "sha256-NGXfcuDQF6ykElnilY/edklBXGs4fJDXm1Hfv5K0Bbo=";
+      hash = "sha256-t4XbpxiqNQzHwlJhJN1SSoNcj2c1NjuCK/2yW9+jvTI=";
     };
 
     sourceRoot = "tern";
