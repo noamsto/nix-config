@@ -1,0 +1,6 @@
+schema = 1
+id = "dwindle"
+name = "Dwindle"
+version = "0.1.0"
+description = "Split the focused block along its longer side."
+window = "window.luau"

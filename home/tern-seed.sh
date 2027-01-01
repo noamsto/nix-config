@@ -50,6 +50,31 @@ elif [[ -L $config ]]; then
   skip "it is a dangling symlink"
 fi
 
+# Earlier seeds had another prefix. While the file still has keybinds under one,
+# move them (and their record) to the seed's, keeping any the user changed.
+if [[ $current != /dev/null ]]; then
+  # shellcheck disable=SC2016
+  rename='
+    ($seed[0].keymap_prefix // empty) as $new
+    | def rename: if type == "string" then sub("^(ctrl\\+b|shift\\+intl_backslash)>"; $new + ">") else . end;
+  '
+  # shellcheck disable=SC2016
+  moved=$(
+    jq --slurpfile seed "$seed" "$rename"'
+      ((.keybinds? | objects) // {}) as $binds
+      | ($binds | with_entries(.key |= rename)) as $renamed
+      | select($renamed != $binds)
+      | .keybinds = $renamed + ($binds | with_entries(select(.key | startswith($new + ">"))))
+      | .keymap_prefix = $new
+    ' "$target"
+  )
+  if [[ -n $moved ]]; then
+    offered=$(jq -c --slurpfile seed "$seed" "$rename"' map(map(rename))' <<<"$offered")
+    write "$target" "$moved"
+    echo "tern-seed: moved $config to the new prefix; in a running Tern, use Reload settings"
+  fi
+fi
+
 # shellcheck disable=SC2016
 leaves='
   def leaves($path):

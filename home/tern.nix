@@ -27,13 +27,15 @@
     )
     + 0.5);
 
-  # A Tern-only prefix: tmux-og's own has to reach the tmux running inside.
-  # On macOS that is Shift+§, named by physical key so a Hebrew layout hits it
-  # too; on Linux Shift+backtick types ~, which paths need.
+  # tmux-og's own prefix, named by physical key so a Hebrew layout hits it too.
   prefix =
-    if isDarwin
-    then "shift+intl_backslash"
-    else "ctrl+b";
+    {
+      "§" = "intl_backslash";
+      "`" = "backquote";
+    }
+    .${
+      config.programs.tmux-og.prefix
+    };
   # The second keys are tmux-og's; Tern's tmux preset supplies the rest.
   prefixed = lib.mapAttrs' (key: lib.nameValuePair "${prefix}>${key}");
 
@@ -82,6 +84,8 @@
     # Tern reads the capitalised name only.
     tabs = "Vertical";
     tab_activity = true;
+    # goto_tab:N counts every session's and host's tabs, as the side tabs list them.
+    global_tab_numbers = true;
 
     # Without it an agent block runs omp, which is not installed.
     agent_command = "tern acp claude";
@@ -99,16 +103,20 @@
         "ctrl+shift+l" = "focus_pane:right";
       }
       // prefixed {
+        # Types the prefix, also for a tmux inside Tern. The preset's own
+        # double press sends nothing when the prefix is a printable key.
+        ${prefix} = "text:${config.programs.tmux-og.prefix}";
         "|" = "split_right";
         "_" = "split_down";
+        "enter" = "plugin.dwindle.split";
         "%" = [];
         "\"" = [];
         "ctrl+h" = "focus_pane:left";
         "ctrl+j" = "focus_pane:down";
         "ctrl+k" = "focus_pane:up";
         "ctrl+l" = "focus_pane:right";
-        "shift+h" = "previous_tab";
-        "shift+l" = "next_tab";
+        "shift+h" = "previous_tab_across_sessions";
+        "shift+l" = "next_tab_across_sessions";
         "0" = [];
         "1" = "goto_tab:1";
         "2" = "goto_tab:2";
@@ -132,6 +140,14 @@
     pkgs.writeText "tern-seed-settings.json" (builtins.toJSON
       (hostSettings // lib.optionalAttrs hasWindow windowSettings));
 
+  dwindle = pkgs.runCommand "tern-dwindle" {} ''
+    cp -r ${./tern-dwindle} $out
+    chmod -R +w $out
+    substituteInPlace $out/window.luau \
+      --replace-fail @tern@ ${profileBin}/tern \
+      --replace-fail @configDir@ ${lib.escapeShellArg configDir}
+  '';
+
   tern-seed = pkgs.writeShellApplication {
     name = "tern-seed";
     runtimeInputs = [pkgs.coreutils pkgs.jq];
@@ -144,6 +160,10 @@ in {
       # Tern installs and runs its Claude adapter with node from PATH.
       (lib.lowPrio pkgs.nodejs)
     ];
+
+    home.file = lib.mkIf hasWindow {
+      "${configDir}/plugins/dwindle".source = dwindle;
+    };
 
     # Tern rewrites settings.json itself, so the defaults are merged into it
     # rather than linked from the store.

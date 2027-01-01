@@ -94,6 +94,26 @@ existing() {
   [ "$(stat -c %a "$config")" = 600 ]
 }
 
+@test "keybinds under an earlier prefix move to the seed's" {
+  jq '. + {keymap_prefix: "backquote", keybinds: {"backquote>|": "split_right", "backquote>0": [], "backquote>n": "inbox"}}' \
+    "$seed" >"$seed.new"
+  seed="$seed.new"
+  # keymap_prefix is absent: Tern drops ctrl+b, its default. ctrl+b>n was removed.
+  existing '{"keybinds": {"ctrl+b>|": "zoom", "ctrl+b>0": [], "ctrl+t": "new_tab"}}'
+  printf '[["keymap_prefix"], ["keybinds", "ctrl+b>n"]]' >"$marker"
+  run_seed
+  [ "$(value .keymap_prefix)" = '"backquote"' ]
+  [ "$(value '.keybinds == {"backquote>|": "zoom", "backquote>0": [], "ctrl+t": "new_tab"}')" = true ]
+}
+
+@test "a prefix the user picked is kept" {
+  jq '. + {keymap_prefix: "backquote"}' "$seed" >"$seed.new"
+  seed="$seed.new"
+  existing '{"keymap_prefix": "ctrl+a", "keybinds": {"ctrl+a>x": "zoom"}}'
+  run_seed
+  [ "$(value .keymap_prefix)" = '"ctrl+a"' ]
+}
+
 @test "invalid JSON and non-objects are left alone" {
   for text in '{"font_size":' '[1]' '{} {}'; do
     existing "$text"
