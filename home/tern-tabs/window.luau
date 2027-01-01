@@ -1,9 +1,13 @@
 --!strict
--- Marks busy tabs and counts their panes; other tabs keep Tern's own title.
+-- Marks busy tabs, counts their panes and drops tmux's style codes from names;
+-- other tabs keep Tern's own title.
+
+-- `tmux -CC` names a tab after its window, and tmux-og styles window names.
+local STYLE = "#%[[^%]]*%]"
 
 local function label(tab): string
 	if tab.name then
-		return tab.name
+		return (string.gsub(tab.name, STYLE, ""))
 	end
 	-- Agents lead their title with an icon-font glyph (UTF-8 EE xx xx or F3 xx xx xx),
 	-- which Tern already draws as the tab's icon.
@@ -16,7 +20,8 @@ local function label(tab): string
 end
 
 tern.chrome.tab_title(function(tab)
-	if not tab.busy and tab.panes < 2 then
+	local styled = tab.name and string.find(tab.name, STYLE)
+	if not tab.busy and tab.panes < 2 and not styled then
 		return nil
 	end
 	local text = label(tab)
