@@ -101,6 +101,9 @@
         "ctrl+shift+j" = "focus_pane:down";
         "ctrl+shift+k" = "focus_pane:up";
         "ctrl+shift+l" = "focus_pane:right";
+        # tmux's M-J / M-K, going on to the next session or host at the edges.
+        "alt+shift+j" = "next_tab_across_sessions";
+        "alt+shift+k" = "previous_tab_across_sessions";
       }
       // prefixed {
         # Types the prefix, also for a tmux inside Tern. The preset's own
