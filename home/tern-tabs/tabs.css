@@ -1,0 +1,11 @@
+/* Inset shadows: a border would change the rows' size. */
+.tn-vt .nav-row {
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t4) 40%, transparent);
+}
+.tn-vt .nav-row.working {
+  box-shadow: inset 0 0 0 1px var(--warn);
+}
+.tn-vt .nav-row.on {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}

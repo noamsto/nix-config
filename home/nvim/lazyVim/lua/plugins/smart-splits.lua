@@ -11,7 +11,13 @@ return {
       -- cross to the neighbouring kitty window — e.g. the aeye carousel. Same
       -- primitive as tmux-smart-nav and the aeye viewer; uses $KITTY_LISTEN_ON
       -- from the pane env (tmux update-environment), not a hardcoded socket.
+      -- Directly in a Tern block, cross to the neighbouring block instead. Under
+      -- tmux, $TERN_PANE may be left over from the client that started the server.
       at_edge = function(ctx)
+        if vim.env.TERN_PANE and not vim.env.TMUX then
+          vim.system({ "tern", "ctl", "focus", ctx.direction })
+          return
+        end
         local dir = ({ left = "left", right = "right", up = "top", down = "bottom" })[ctx.direction]
         vim.system({ "kitty", "@", "action", "neighboring_window", dir })
       end,

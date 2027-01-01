@@ -1,0 +1,7 @@
+schema = 1
+id = "tabs"
+name = "Tabs"
+version = "0.1.0"
+description = "Busy marks and pane counts in tab titles, borders on side tabs."
+window = "window.luau"
+styles = ["tabs.css"]

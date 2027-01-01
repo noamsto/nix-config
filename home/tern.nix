@@ -96,7 +96,12 @@
     keymap_prefix = prefix;
     keybinds =
       {
-        # Pane focus without the prefix; plain ctrl+hjkl is tmux-og's and nvim's.
+        # Block focus as tmux-og moves between panes: tern-nav leaves the keys
+        # to vim and tmux. ctrl+shift always moves.
+        "ctrl+h" = "plugin.nav.left";
+        "ctrl+j" = "plugin.nav.down";
+        "ctrl+k" = "plugin.nav.up";
+        "ctrl+l" = "plugin.nav.right";
         "ctrl+shift+h" = "focus_pane:left";
         "ctrl+shift+j" = "focus_pane:down";
         "ctrl+shift+k" = "focus_pane:up";
@@ -151,6 +156,12 @@
       --replace-fail @configDir@ ${lib.escapeShellArg configDir}
   '';
 
+  nav = pkgs.runCommand "tern-nav" {} ''
+    cp -r ${./tern-nav} $out
+    chmod -R +w $out
+    substituteInPlace $out/window.luau --replace-fail @tern@ ${profileBin}/tern
+  '';
+
   tern-seed = pkgs.writeShellApplication {
     name = "tern-seed";
     runtimeInputs = [pkgs.coreutils pkgs.jq];
@@ -166,6 +177,8 @@ in {
 
     home.file = lib.mkIf hasWindow {
       "${configDir}/plugins/dwindle".source = dwindle;
+      "${configDir}/plugins/nav".source = nav;
+      "${configDir}/plugins/tabs".source = ./tern-tabs;
     };
 
     # Tern rewrites settings.json itself, so the defaults are merged into it

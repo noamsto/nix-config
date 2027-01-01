@@ -1,0 +1,6 @@
+schema = 1
+id = "nav"
+name = "Nav"
+version = "0.1.0"
+description = "Ctrl+hjkl moves between blocks, except where vim or tmux takes the keys."
+window = "window.luau"
