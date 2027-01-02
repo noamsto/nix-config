@@ -13,10 +13,11 @@
   isDarwin = system == "aarch64-darwin";
 
   inherit (inputs.self.packages.${system}) tern;
-  # The bundle's own executable on macOS: it carries the code signature.
+  # macOS runs the `stencil-tern` Homebrew cask, which the host declares. The
+  # bundle's own executable: it carries the code signature.
   ternBin =
     if isDarwin
-    then "${tern}/Applications/Tern.app/Contents/MacOS/tern"
+    then "/Applications/Tern.app/Contents/MacOS/tern"
     else lib.getExe tern;
 
   configDir =
@@ -66,7 +67,7 @@ in {
   # that name, so they start this service instead of a second one with the
   # relay on, and `tern remote pair` finds it running.
   config = lib.mkIf (osConfig.nix-config.tern.remote.enable && (isLinux || isDarwin)) {
-    home.packages = [tern];
+    home.packages = lib.optional isLinux tern;
 
     systemd.user.services.tern-remote = lib.mkIf isLinux {
       Unit = {

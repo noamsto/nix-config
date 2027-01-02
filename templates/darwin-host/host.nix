@@ -108,6 +108,10 @@
       # below. Needs Accessibility, and "Displays have separate Spaces"
       # (System Settings > Desktop & Dock; applies after a logout/login).
       "omniwm"
+      # Tern terminal; its settings and plugins come from nix-config. It
+      # updates itself: keep it non-greedy, as a brew upgrade stops its session
+      # daemon and every shell in it.
+      "stencil-tern"
       # "1password"
       # "firefox"
     ];

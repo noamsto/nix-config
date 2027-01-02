@@ -34,6 +34,7 @@
     "on: no failed assertion" = failed on == [];
     "on: private flags" = lib.hasInfix "remote serve --user --relay none --no-stun --no-portmap --access" (toString unit.Service.ExecStart);
 
+    "darwin: runs the cask, without a Nix copy" = lib.elemAt agent.config.ProgramArguments 2 == "/Applications/Tern.app/Contents/MacOS/tern" && !hasTern (enable exampleDarwin {});
     "darwin: Tern's label" = agent.config.Label == "so.stencil.tern.remote";
     "darwin: private flags" = lib.sublist 3 7 agent.config.ProgramArguments == ["remote" "serve" "--user" "--relay" "none" "--no-stun" "--no-portmap"];
     "darwin: bound to the tailnet address by the launcher" = lib.hasSuffix "/bin/tern-remote-serve" (lib.head agent.config.ProgramArguments);

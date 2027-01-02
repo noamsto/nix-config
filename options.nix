@@ -440,7 +440,9 @@
           peer the ACLs let through.
 
           Needs the full Home Manager profile (`homeModules.default`), on
-          x86_64-linux or aarch64-darwin.
+          x86_64-linux or aarch64-darwin. On macOS it runs
+          `/Applications/Tern.app`, so the host also declares the
+          `stencil-tern` Homebrew cask.
         '';
       };
       wallpapers = {

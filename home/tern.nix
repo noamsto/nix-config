@@ -42,6 +42,11 @@
   # A seeded store path would stay pinned across rebuilds, so these are profile
   # paths; absolute, as a desktop launch may have a short PATH.
   profileBin = "${config.home.profileDirectory}/bin";
+  # macOS runs the `stencil-tern` Homebrew cask, which the host declares.
+  ternBin =
+    if isDarwin
+    then "/Applications/Tern.app/Contents/MacOS/tern"
+    else "${profileBin}/tern";
   agent = id: name: command: args: {inherit id name command args;};
   customAgents =
     [
@@ -55,20 +60,22 @@
 
   # Tern reads these from the machine the programs run on, the rest from the
   # one showing the window (`#[side]` in its settings.rs).
-  hostSettings = {
-    auto_update = false;
-    update_tools = false;
-    crash_reports = false;
+  hostSettings =
+    {
+      update_tools = false;
+      crash_reports = false;
 
-    shell = "${profileBin}/fish";
+      shell = "${profileBin}/fish";
 
-    # Typed claude and agy open as chats; inside tmux they keep their own
-    # interface, as Tern passes through when TMUX is set.
-    agents = {
-      auto_acp = true;
-      custom = customAgents;
-    };
-  };
+      # Typed claude and agy open as chats; inside tmux they keep their own
+      # interface, as Tern passes through when TMUX is set.
+      agents = {
+        auto_acp = true;
+        custom = customAgents;
+      };
+    }
+    # The cask updates itself (Tern's default); Nix updates the Linux package.
+    // lib.optionalAttrs isLinux {auto_update = false;};
 
   windowSettings = {
     tmux_status = false;
@@ -151,14 +158,14 @@
     cp -r ${./tern-dwindle} $out
     chmod -R +w $out
     substituteInPlace $out/window.luau \
-      --replace-fail @tern@ ${profileBin}/tern \
+      --replace-fail @tern@ ${ternBin} \
       --replace-fail @configDir@ ${lib.escapeShellArg configDir}
   '';
 
   nav = pkgs.runCommand "tern-nav" {} ''
     cp -r ${./tern-nav} $out
     chmod -R +w $out
-    substituteInPlace $out/window.luau --replace-fail @tern@ ${profileBin}/tern
+    substituteInPlace $out/window.luau --replace-fail @tern@ ${ternBin}
   '';
 
   # Runs in a Tern shell, which has `tern` on its PATH.
@@ -188,11 +195,12 @@
   };
 in {
   config = lib.mkIf (hasWindow || servesRemote) {
-    home.packages = [
-      inputs.self.packages.${system}.tern
-      # Tern installs and runs its Claude adapter with node from PATH.
-      (lib.lowPrio pkgs.nodejs)
-    ];
+    home.packages =
+      lib.optional isLinux inputs.self.packages.${system}.tern
+      ++ [
+        # Tern installs and runs its Claude adapter with node from PATH.
+        (lib.lowPrio pkgs.nodejs)
+      ];
 
     home.file = lib.mkIf hasWindow {
       "${configDir}/plugins/dwindle".source = dwindle;
@@ -214,10 +222,12 @@ in {
     # order is right there too.
     programs.tmux-og.extraConfig = lib.mkIf hasWindow "set -as terminal-features ',xterm-kitty:bidi'";
 
-    # Apps opened from Finder or a launch agent don't go through the CLI
-    # wrapper, and setting the variable inside the bundle would break its
-    # signature. Best effort: launchd does not order this before Tern's own
-    # login agent, so only the seeded setting covers that start.
+    # The cask has no wrapper to set this, and setting it inside the bundle
+    # would break its signature: shells get it here, apps from launchd below.
+    home.sessionVariables = lib.mkIf isDarwin {TERN_CRASH_REPORTS = "0";};
+
+    # Best effort: launchd does not order this before Tern's own login agent,
+    # so only the seeded setting covers that start.
     launchd.agents.tern-env = lib.mkIf isDarwin {
       enable = true;
       config = {
