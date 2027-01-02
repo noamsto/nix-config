@@ -3,7 +3,7 @@
   fetchurl,
   unzip,
 }: let
-  version = "0.4.0";
+  version = "0.5.2";
   system = stdenvNoCC.hostPlatform.system;
 
   arch =
@@ -17,16 +17,17 @@
     or (throw "ytm-rs-macos: unsupported system ${system}");
 
   hashes = {
-    aarch64 = "sha256-UnnVm0DF8fXDbmqm0VnTI71ZevQqLu5gYD/9H9TMWd0=";
-    x86_64 = "sha256-/y2X3nbFaR0lOiWwR4EfbEaaU5UtBjvIqLKl61jpqTM=";
+    aarch64 = "sha256-x+p05UzEaoRDd3NbAUNQWinWrA6nx3j9558RwKSgw78=";
+    x86_64 = "sha256-EstZpRq5KhgTq6sRmpwWhTJVjbXe6rPDgamCrmyVWvQ=";
   };
 in
+  # Renamed Aeri upstream; the bundle, its ID and the command stay ytm-rs.
   stdenvNoCC.mkDerivation {
     pname = "ytm-rs";
     inherit version;
 
     src = fetchurl {
-      url = "https://github.com/grapedjuice/ytm-rs/releases/download/v${version}/ytm-rs-portable-${version}-macos-${arch}.zip";
+      url = "https://github.com/grapedjuice/aeri/releases/download/v${version}/aeri-portable-${version}-macos-${arch}.zip";
       hash = hashes.${arch};
     };
 
@@ -49,7 +50,7 @@ in
 
     meta = {
       description = "Native YouTube Music client (macOS release build)";
-      homepage = "https://github.com/grapedjuice/ytm-rs";
+      homepage = "https://github.com/grapedjuice/aeri";
       platforms = ["aarch64-darwin" "x86_64-darwin"];
     };
   }

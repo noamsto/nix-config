@@ -285,7 +285,7 @@
     wtc.url = "github:noamsto/wtc";
 
     ytm-rs = {
-      url = "github:grapedjuice/ytm-rs";
+      url = "github:grapedjuice/aeri";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 

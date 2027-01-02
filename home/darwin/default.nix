@@ -14,8 +14,8 @@
     ./xcodebuildmcp.nix
   ];
 
-  # GUI apps not covered by Homebrew casks. ytm-rs (YouTube Music client) has no
-  # matching cask, so it is repackaged from the release zip; AeroSpace binds
+  # GUI apps not covered by Homebrew casks. ytm-rs (YouTube Music client, now
+  # called Aeri) has no cask, so it is repackaged from the release zip; AeroSpace binds
   # Hyper+Y to launch it, mirroring the Hyprland $mainMod+Y bind. Clipboard
   # history is Tinycast's, which the host installs as a cask.
   home.packages = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin [pkgs.ytm-rs];
