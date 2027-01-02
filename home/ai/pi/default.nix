@@ -253,6 +253,18 @@ in {
       ".pi/agent/AGENTS.md".source =
         config.lib.file.mkOutOfStoreSymlink "${osConfig.nix-config.checkoutPath}/home/ai/AGENTS.shared.md";
 
+      # omp reads neither ~/.pi nor ~/.claude, and its task subagents drop
+      # AGENTS.md but keep RULES.md, so the worktree rule is repeated there.
+      ".omp/agent/AGENTS.md".source =
+        config.lib.file.mkOutOfStoreSymlink "${osConfig.nix-config.checkoutPath}/home/ai/AGENTS.shared.md";
+      ".omp/agent/RULES.md".source = ./omp-rules.md;
+
+      # The skills AGENTS.shared.md refers to.
+      ".omp/agent/skills/worktrunk/SKILL.md".source =
+        config.lib.file.mkOutOfStoreSymlink "${osConfig.nix-config.checkoutPath}/home/ai/claude-code/skills/worktrunk/SKILL.md";
+      ".omp/agent/skills/work-tracking/SKILL.md".source =
+        config.lib.file.mkOutOfStoreSymlink "${osConfig.nix-config.checkoutPath}/home/ai/claude-code/skills/work-tracking/SKILL.md";
+
       # omp does not read ~/.claude/skills. force replaces the hand-written copy
       # from before this was managed here.
       ".omp/agent/skills/agy/SKILL.md" = {
