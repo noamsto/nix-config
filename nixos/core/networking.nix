@@ -37,6 +37,13 @@
       enable = true; # Easiest to use and most distros use this by default.
       dns = "systemd-resolved";
       wifi.backend = "iwd";
+      # A server nobody sits at must outlast a router or access point outage:
+      # the default gives up after 45 s and iwd does not reconnect. 2147483647
+      # is NetworkManager's "infinity". Only serverMode hosts get it; the rest
+      # keep the default and fall through to the next network without DHCP.
+      connectionConfig = lib.mkIf config.machine.serverMode {
+        "ipv4.dhcp-timeout" = 2147483647;
+      };
     };
 
     wireless.iwd = {
