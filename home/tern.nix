@@ -137,6 +137,7 @@
         "}" = "move_pane:down";
         "shift+n" = "new_session";
         "n" = "inbox";
+        "[" = "plugin.scrollback.open";
         "r" = "reload_config";
         "?" = "show_commands";
       };
@@ -160,6 +161,26 @@
     substituteInPlace $out/window.luau --replace-fail @tern@ ${profileBin}/tern
   '';
 
+  # Runs in a Tern shell, which has `tern` on its PATH.
+  scrollbackView = pkgs.writeShellApplication {
+    name = "tern-scrollback";
+    runtimeInputs = [pkgs.coreutils];
+    text = ''
+      file=$(mktemp)
+      trap 'rm -f "$file"' EXIT
+      tern capture "$1" --ansi --scrollback >"$file"
+      TERN_SCROLLBACK=$file ${profileBin}/nvim --clean -u ${./tern-scrollback/view.lua}
+      tern focus "$1"
+    '';
+  };
+
+  scrollback = pkgs.runCommand "tern-scrollback-plugin" {} ''
+    mkdir $out
+    cp ${./tern-scrollback/plugin.toml} $out/plugin.toml
+    substitute ${./tern-scrollback/window.luau} $out/window.luau \
+      --replace-fail @view@ ${lib.getExe scrollbackView}
+  '';
+
   tern-seed = pkgs.writeShellApplication {
     name = "tern-seed";
     runtimeInputs = [pkgs.coreutils pkgs.jq];
@@ -176,6 +197,7 @@ in {
     home.file = lib.mkIf hasWindow {
       "${configDir}/plugins/dwindle".source = dwindle;
       "${configDir}/plugins/nav".source = nav;
+      "${configDir}/plugins/scrollback".source = scrollback;
       "${configDir}/plugins/tabs".source = ./tern-tabs;
     };
 

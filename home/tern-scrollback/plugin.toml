@@ -1,0 +1,6 @@
+schema = 1
+id = "scrollback"
+name = "Scrollback"
+version = "0.1.0"
+description = "Opens a block's scrollback in nvim, in color and from the bottom."
+window = "window.luau"
