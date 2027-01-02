@@ -87,9 +87,6 @@
     # goto_tab:N counts every session's and host's tabs, as the side tabs list them.
     global_tab_numbers = true;
 
-    # Without it an agent block runs omp, which is not installed.
-    agent_command = "tern acp claude";
-
     files.vim_mode = true;
 
     keymap = "tmux";

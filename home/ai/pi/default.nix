@@ -241,7 +241,8 @@ in {
   programs.hookyard.manifests = [piGuards.manifest piGuards.dispatcherManifest];
 
   home = {
-    # omp (Oh My Pi, a pi fork) is installed unwrapped, for evaluation.
+    # omp (Oh My Pi, a pi fork) is installed unwrapped. Tern's agent blocks run
+    # it by default.
     packages = [pi-wrapper pi-bolt-wrapper pkgs.omp];
 
     # Global instructions. pi's only machine-wide context channel: it reads
@@ -251,6 +252,14 @@ in {
     file = {
       ".pi/agent/AGENTS.md".source =
         config.lib.file.mkOutOfStoreSymlink "${osConfig.nix-config.checkoutPath}/home/ai/AGENTS.shared.md";
+
+      # omp does not read ~/.claude/skills. force replaces the hand-written copy
+      # from before this was managed here.
+      ".omp/agent/skills/agy/SKILL.md" = {
+        source =
+          config.lib.file.mkOutOfStoreSymlink "${osConfig.nix-config.checkoutPath}/home/ai/claude-code/skills/agy/SKILL.md";
+        force = true;
+      };
 
       # The subagent extension resolves its roster as $PI_CODING_AGENT_DIR/agents
       # with no CLI flag to redirect it, so unlike the skills above this one

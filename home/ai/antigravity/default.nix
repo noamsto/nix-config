@@ -29,6 +29,8 @@
     cp ${../AGENTS.shared.md} $out/rules/AGENTS.md
     cp -rL ${../claude-code/skills}/. $out/skills/
     chmod -R u+w $out/skills
+    # That one is for other agents to call agy.
+    rm -r $out/skills/agy
     cp -rL ${config.programs.agent-skills.targetBundlePaths.claude}/. $out/skills/
     echo ${lib.escapeShellArg (builtins.toJSON {name = "personal";})} > $out/plugin.json
   '';
