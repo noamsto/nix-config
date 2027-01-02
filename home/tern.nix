@@ -83,6 +83,7 @@
 
     # Tern reads the capitalised name only.
     tabs = "Vertical";
+    tabs_resizable = true;
     tab_activity = true;
     # goto_tab:N counts every session's and host's tabs, as the side tabs list them.
     global_tab_numbers = true;
